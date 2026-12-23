@@ -110,6 +110,9 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
+- [ ] Timeline: remove an item right on the timeline, with a button on the item and the Delete key
+- [ ] Timeline: the keyboard focus ring looks the same as the selected item
+- [ ] Light sweep: a hard line runs through the middle of the light
 - [ ] Depth and normal maps, with effects that use them
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
