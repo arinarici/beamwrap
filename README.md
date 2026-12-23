@@ -110,6 +110,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
+- [ ] Dropping files: the "Drop an image or video" screen stays up when a drag leaves the window without a drop
 - [ ] Timeline: remove an item right on the timeline, with a button on the item and the Delete key
 - [ ] Timeline: set an item's time, order and transition there too; in the side panel they sit below the effects, out of sight
 - [ ] Timeline: the keyboard focus ring looks the same as the selected item
