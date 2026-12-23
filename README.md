@@ -17,7 +17,7 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 
 | Show things on top of each other | Split a mask into parts |
 | --- | --- |
-| ![A picture with corner handles over a grid effect](docs/screenshots/8-layers.png) | ![Four parts, one of them playing a video](docs/screenshots/9-split.png) |
+| ![A turned picture with its handles over a grid effect](docs/screenshots/8-layers.png) | ![Four parts, one of them playing a video](docs/screenshots/9-split.png) |
 
 | Let effects follow the object's shape | The same on the projector |
 | --- | --- |
@@ -45,12 +45,15 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
-   - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
+   - Object in front of the wall? Under *What to align*, set its mask to *On its own* and it gets
+     corners of its own. Every mask can move with everything, with another mask, or on its own, and
+     the masks that move together are outlined. A mask you draw on an object joins that object.
 5. **Content.** Choose what each mask shows: one of 18 moving effects, an image, a video, text or a
    plain color. You can also drop an image or video onto the window. Everything takes on the
    surface's perspective by itself.
-   - *Move and resize.* Drag an image or video in the preview to move it, drag a corner or scroll to
-     resize it. It snaps to the middle and the edges of the mask.
+   - *Move, resize and turn.* Drag an image or video in the preview to move it, drag a corner or
+     scroll to resize it, drag the round handle to turn it. It snaps to the middle and the edges of the
+     mask, and to quarter turns. Text can be turned too. *Turn* in the panel does it in small steps.
    - *Several at once.* *On top* adds a row that shows at the same time, in front of the others. Drop
      several files on the right half of the window and they lie side by side.
    - *One after another.* *Next* adds an item that plays after the others in its row. On the timeline,
@@ -125,7 +128,7 @@ npm run dev
 ### Where things are
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
-  bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
+  bend grid), `align.ts` (which masks move together), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
   (what a mask shows and when), `place.ts` (where a picture sits in its mask), `relief.ts` (from
   depth to the way a surface faces), `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
@@ -141,10 +144,8 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
-- [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
+- [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
-- [ ] Align like another mask: a mask drawn on an object that is already aligned takes on that mask's alignment, bend included, and any mask can be told to follow another one. Today it starts from the shared alignment, and clicking a mask under *What to align* detaches it right away
-- [ ] Rotate: turn an image, video or text inside its mask, with a handle in the preview and a slider, snapping to straight
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 - [ ] Webcam calibration

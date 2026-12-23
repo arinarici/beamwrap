@@ -1,12 +1,12 @@
+import { relink } from '../../../shared/align'
 import { isValidItem } from '../../../shared/content'
-import type { Item } from '../../../shared/content'
 import { isUsableQuad } from '../../../shared/geometry'
 import { ADD, KEEP, isFilled, maskCorners, outline } from '../../../shared/mask'
 import type { MaskLayers } from '../../../shared/mask'
 import { corner, encloses, fillShapes } from '../../../shared/shape'
 import type { Shape } from '../../../shared/shape'
 import type { Surface } from '../../../shared/surface'
-import type { MaskInfo, Part } from '../../../shared/types'
+import type { MaskInfo } from '../../../shared/types'
 import type { Photo } from './photo'
 import { restorePhoto } from './photo'
 
@@ -28,12 +28,14 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], shared: null, images: {}
  * Version 2 had no `items` or `images`.
  * Version 3 had no `layer` on items, nor `place` on pictures.
  * Version 4 had no `part` on masks, nor `relief` on effects.
+ * Version 5 had no `follows` on masks, nor `turn` on pictures and text.
  */
 interface ProjectFile {
   app: 'projection-mapper'
-  version: 1 | 2 | 3 | 4 | 5
+  version: 1 | 2 | 3 | 4 | 5 | 6
   photo: { name: string; data: string } | null
-  masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part'> & { shapes?: Shape[]; items?: Item[]; part?: Part | null; auto: string; edits: string })[]
+  masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows'> &
+    Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows'>> & { auto: string; edits: string })[]
   images?: Record<string, { name: string; data: string }>
   shared: Surface | null
 }
@@ -64,7 +66,7 @@ function usedImages(masks: Mask[]): Set<string> {
 export async function serialize(doc: Doc): Promise<string> {
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 5,
+    version: 6,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -126,7 +128,7 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
   if (!file.shared) throw new Error('No alignment')
@@ -140,7 +142,7 @@ export async function deserialize(text: string): Promise<Doc> {
     )
   )
   const masks = await Promise.all(
-    file.masks.map(async ({ auto, edits, shapes = [], items: saved = [], part = null, ...info }): Promise<Mask> => {
+    file.masks.map(async ({ auto, edits, shapes = [], items: saved = [], part = null, follows = null, ...info }): Promise<Mask> => {
       checkSurface(info.own)
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
       checkShapes(shapes)
@@ -156,9 +158,10 @@ export async function deserialize(text: string): Promise<Doc> {
       }
       if (layers.auto.length !== width * height || layers.edits.length !== width * height) throw new Error('Bad mask')
       const recovered = file.version === 1 ? recoverShape(layers) : null
-      if (!recovered) return { ...info, shapes, items, part, layers }
+      if (!recovered) return { ...info, follows, shapes, items, part, layers }
       return {
         ...info,
+        follows,
         shapes: [recovered],
         items,
         part,
@@ -170,5 +173,5 @@ export async function deserialize(text: string): Promise<Doc> {
       }
     })
   )
-  return { photo, masks, shared: file.shared, images }
+  return { photo, masks: relink(masks, masks), shared: file.shared, images }
 }

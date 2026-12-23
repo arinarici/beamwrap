@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { cellQuads, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
-import { boxCorners, inBox, movedPlace, pictureBox, resizedPlace, sideBySide } from '../src/shared/place'
+import { boxCorners, boxPoint, inBox, movedPlace, pictureBox, resizedPlace, sideBySide, textBox, turnedBy, withTurn } from '../src/shared/place'
+import type { Box } from '../src/shared/place'
+import { turnOf } from '../src/shared/content'
 import { flatOffsets, warper } from '../src/shared/surface'
 
 const start = { x: 0, y: 0, zoom: 1 }
@@ -12,10 +14,10 @@ const near = (a: Pt, b: Pt): void => {
 
 describe('pictures in a mask', () => {
   it('shows all of a picture, or fills the mask', () => {
-    expect(pictureBox('fit', undefined, 2, 1)).toEqual({ x: 0.5, y: 0.5, w: 0.5, h: 1 })
-    expect(pictureBox('fill', undefined, 2, 1)).toEqual({ x: 0.5, y: 0.5, w: 1, h: 2 })
-    expect(pictureBox('fit', undefined, 1, 2)).toEqual({ x: 0.5, y: 0.5, w: 1, h: 0.5 })
-    expect(pictureBox('fill', undefined, 1, 2)).toEqual({ x: 0.5, y: 0.5, w: 2, h: 1 })
+    expect(pictureBox('fit', undefined, 2, 1)).toMatchObject({ x: 0.5, y: 0.5, w: 0.5, h: 1 })
+    expect(pictureBox('fill', undefined, 2, 1)).toMatchObject({ x: 0.5, y: 0.5, w: 1, h: 2 })
+    expect(pictureBox('fit', undefined, 1, 2)).toMatchObject({ x: 0.5, y: 0.5, w: 1, h: 0.5 })
+    expect(pictureBox('fill', undefined, 1, 2)).toMatchObject({ x: 0.5, y: 0.5, w: 2, h: 1 })
   })
   it('moves, and snaps to the edges and the middle', () => {
     const box = pictureBox('fit', undefined, 2, 1)
@@ -37,6 +39,74 @@ describe('pictures in a mask', () => {
         for (const b of boxes.slice(i + 1)) expect(inBox(b, a)).toBe(false)
       for (const b of boxes) for (const c of boxCorners(b)) expect(Math.min(c.x, c.y, 1 - c.x, 1 - c.y)).toBeGreaterThanOrEqual(0)
     }
+  })
+})
+
+describe('turned pictures', () => {
+  const place = { x: 0.1, y: -0.05, zoom: 0.6 }
+  /** Real lengths, in mask heights. */
+  const gap = (b: Box, p: Pt, q: Pt): number => Math.hypot((p.x - q.x) * b.aspect, p.y - q.y)
+
+  it('keep their size and stay rectangles', () => {
+    const straight = pictureBox('fit', place, 1.8, 1.5)
+    const b = pictureBox('fit', { ...place, turn: 33 }, 1.8, 1.5)
+    const [p, q, r, s] = boxCorners(b)
+    const [p0, q0, , s0] = boxCorners(straight)
+    expect(gap(b, p, q)).toBeCloseTo(gap(b, p0, q0))
+    expect(gap(b, p, s)).toBeCloseTo(gap(b, p0, s0))
+    expect(gap(b, p, r)).toBeCloseTo(gap(b, q, s))
+    expect(q.y).toBeGreaterThan(p.y)
+  })
+  it('stand on their side after a quarter turn', () => {
+    const b = pictureBox('fit', { x: 0, y: 0, zoom: 1, turn: 90 }, 2, 2)
+    near(boxCorners(b)[0], { x: 0.75, y: -0.5 })
+    expect(inBox(b, { x: 0.5, y: 1.4 })).toBe(true)
+    expect(inBox(b, { x: 0.8, y: 0.5 })).toBe(false)
+  })
+  it('fill the whole mask at any angle', () => {
+    for (let turn = -180; turn <= 180; turn += 7.5) {
+      const b = pictureBox('fill', { x: 0, y: 0, zoom: 1.0001, turn }, 1.7, 0.8)
+      for (const x of [0, 1]) for (const y of [0, 1]) expect(inBox(b, { x, y }), `${turn}`).toBe(true)
+    }
+  })
+  it('keep their angle when moved or resized, with the opposite corner still', () => {
+    const start = { ...place, turn: 20 }
+    const b = pictureBox('fit', start, 1.8, 1.5)
+    expect(movedPlace(start, b, { x: 0.13, y: 0.11 }).turn).toBe(20)
+    const smaller = resizedPlace(start, b, 1, boxPoint(b, 0.5, -0.5))
+    expect(smaller).toMatchObject({ turn: 20 })
+    expect(smaller.zoom).toBeCloseTo(0.45)
+    near(boxCorners(pictureBox('fit', smaller, 1.8, 1.5))[3], boxCorners(b)[3])
+  })
+  it('snap to the edges of the mask on their side too', () => {
+    const start = { x: 0, y: 0, zoom: 0.5, turn: 90 }
+    const b = pictureBox('fit', start, 2, 2)
+    // Half as wide as the mask is high, so 0.125 of the mask to either side.
+    expect(movedPlace(start, b, { x: 0.38, y: 0 }).x).toBeCloseTo(0.375)
+  })
+  it('turn with the pointer and settle on quarter turns', () => {
+    const at = (b: Box, turn: number): Pt => boxPoint({ ...b, turn }, 0, -1)
+    const b = pictureBox('fit', { ...place, turn: 10 }, 1.8, 1.5)
+    for (const [to, want] of [[40.2, 40], [2, 0], [92, 90], [-88, -90], [179, 180], [-170, -170], [200, -160]])
+      expect(turnedBy(b, at(b, 10), at(b, to)), `${to}`).toBe(want)
+  })
+  it('text gets the room the mask has in its direction', () => {
+    expect(textBox(0, 1.6)).toMatchObject({ w: 1, h: 1 })
+    const up = textBox(90, 1.6)
+    expect(up.w * 1.6).toBeCloseTo(1)
+    expect(up.h).toBeCloseTo(1.6)
+    for (const turn of [10, 45, 80, 135]) for (const i of [-0.999, 0.999]) {
+      const end = boxPoint(textBox(turn, 1.6), i, 0)
+      expect(Math.min(end.x, end.y, 1 - end.x, 1 - end.y), `${turn}`).toBeGreaterThan(0)
+    }
+  })
+  it('straight leaves nothing behind in the project', () => {
+    const text = { kind: 'text' as const, text: '', font: '', color: '', size: 1, scroll: 'off' as const, speed: 1 }
+    expect(turnOf(withTurn(text, 12))).toBe(12)
+    expect(JSON.stringify(withTurn(withTurn(text, 12), 0))).toBe(JSON.stringify(text))
+    const image = { kind: 'image' as const, imageId: '', name: '', fit: 'fit' as const, place }
+    expect(withTurn(image, -30)).toMatchObject({ place: { ...place, turn: -30 } })
+    expect(turnOf(image)).toBe(0)
   })
 })
 

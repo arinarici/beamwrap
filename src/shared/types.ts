@@ -1,3 +1,4 @@
+import type { Aligned } from './align'
 import type { Item } from './content'
 import type { Quad } from './geometry'
 import type { ModelName } from './models'
@@ -26,8 +27,7 @@ export interface Part {
   parent: Part | null
 }
 
-export interface MaskInfo {
-  id: string
+export interface MaskInfo extends Aligned {
   name: string
   color: string
   visible: boolean
@@ -38,8 +38,6 @@ export interface MaskInfo {
   guess: GuessSize
   /** Drawn outlines, kept as points so they can be edited later. */
   shapes: Shape[]
-  /** Own alignment, or null to follow the shared one. */
-  own: Surface | null
   /** What it shows, in order. Empty shows the mask's color. */
   items: Item[]
   part: Part | null
@@ -134,6 +132,9 @@ export interface Api {
   forgetProjectPath(): Promise<void>
   confirmDiscard(): Promise<boolean>
   autosave(text: string): Promise<void>
+  /** Says whether there are changes that autosave has not written yet. Quitting waits for them. */
+  unwritten(pending: boolean): void
+  onQuit(fn: () => void): () => void
   loadAutosave(): Promise<string | null>
   onMenu(fn: (c: MenuCommand) => void): () => void
   outputStatus(): Promise<OutputStatus>

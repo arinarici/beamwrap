@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isPicture } from '../../../shared/content'
 import type { Place } from '../../../shared/content'
 import type { Pt } from '../../../shared/geometry'
-import { CENTRED, boxCorners, inBox, movedPlace, resizedPlace, zoomedPlace } from '../../../shared/place'
+import { CENTRED, boxCorners, boxPoint, inBox, movedPlace, resizedPlace, turnedBy, zoomedPlace } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import type { Size } from '../../../shared/surface'
 import type { Scene } from '../../../shared/types'
@@ -10,25 +10,44 @@ import type { DistanceField } from '../lib/gl'
 import { videoInfo } from '../lib/media'
 import { boxOutline, itemBox, maskSpace, pickAt } from '../lib/pictures'
 import type { MaskSpace } from '../lib/pictures'
-import { endDrag, findItem, pickItem, pickMask, placePicture, useStore } from '../store'
+import { endDrag, findItem, pickItem, pickMask, placePicture, turnItem, useStore } from '../store'
+import { t } from '../strings'
 
 const REACH = 16
 const HANDLE = 6
+/** Distance from the picture to the handle that turns it, and what that handle keeps from the preview's edge. */
+const STALK = 30
+const MARGIN = 16
 
-interface Drag {
-  id: string
-  start: Place
+interface Target {
+  /** Null for text, which can be turned but not moved. */
+  place: Place | null
   box: Box
   space: MaskSpace
+}
+
+interface Drag extends Target {
+  id: string
   from: Pt
-  corner: number
+  grip: 'move' | 'turn' | number
   /** Pointer position at the start, and whether it has moved enough to count. */
   x: number
   y: number
   moving: boolean
 }
 
-/** Click a picture on the preview to pick it, drag it to move it, drag a corner to resize it. */
+/** Where to put the handle that turns a picture: above it, or as far that way as the preview goes. */
+function turnHandle(centre: Pt, top: Pt, size: Size): Pt {
+  const length = Math.hypot(top.x - centre.x, top.y - centre.y) || 1
+  const x = (top.x - centre.x) / length
+  const y = (top.y - centre.y) / length
+  const room = (at: number, step: number, end: number): number =>
+    step > 0 ? (end - MARGIN - at) / step : step < 0 ? (MARGIN - at) / step : Infinity
+  const reach = Math.max(Math.min(length + STALK, room(centre.x, x, size.width), room(centre.y, y, size.height)), STALK)
+  return { x: centre.x + x * reach, y: centre.y + y * reach }
+}
+
+/** Click a picture on the preview to pick it, drag it to move it, a corner to resize it, the round handle to turn it. */
 export function PictureOverlay({ size, scene, fields }: {
   size: Size
   scene: Scene
@@ -47,16 +66,20 @@ export function PictureOverlay({ size, scene, fields }: {
       videoInfo(path).then(() => setSeen((n) => n + 1), () => {})
   }, [wanted])
 
-  const located = (id: string | null): { place: Place; box: Box; space: MaskSpace } | null => {
+  const located = (id: string | null): Target | null => {
     const item = findItem(id)
     const mask = scene.masks.find((m) => m.items.some((i) => i.id === id))
     const space = item && mask?.visible ? maskSpace(scene, mask) : null
     const box = item && space && itemBox(item, space, doc.images)
-    return box && isPicture(item.content) ? { place: item.content.place ?? CENTRED, box, space } : null
+    if (!item || !space || !box) return null
+    return { place: isPicture(item.content) ? (item.content.place ?? CENTRED) : null, box, space }
   }
   const active = located(itemId)
   const toPixels = (p: Pt): Pt => ({ x: p.x * size.width, y: p.y * size.height })
-  const corners = active ? boxCorners(active.box).map((c) => toPixels(active.space.toProjector(c))) : []
+  const onScreen = (target: Target, i: number, j: number): Pt => toPixels(target.space.toProjector(boxPoint(target.box, i, j)))
+  const corners = active?.place ? boxCorners(active.box).map((c) => toPixels(active.space.toProjector(c))) : []
+  const centre = active && onScreen(active, 0, 0)
+  const handle = active && centre && turnHandle(centre, onScreen(active, 0, -1), size)
 
   const pointer = (e: React.PointerEvent): Pt => {
     const r = svg.current!.getBoundingClientRect()
@@ -67,24 +90,26 @@ export function PictureOverlay({ size, scene, fields }: {
     if (e.button !== 0) return
     const p = pointer(e)
     const px = toPixels(p)
-    const corner = corners.findIndex((c) => Math.hypot(c.x - px.x, c.y - px.y) < REACH)
+    const isNear = (c: Pt): boolean => Math.hypot(c.x - px.x, c.y - px.y) < REACH
+    const corner = corners.findIndex(isNear)
+    const grip = corner >= 0 ? corner : handle && isNear(handle) ? 'turn' : 'move'
     let id = itemId
     let target = active
-    if (corner < 0) {
+    if (grip === 'move') {
       const hit = pickAt(scene, fields, doc.images, p, Date.now() / 1000)
-      const onPicture = hit?.itemId && located(hit.itemId)
-      if (hit && (onPicture || !active || !inBox(active.box, active.space.toMask(p)))) {
+      const found = hit?.itemId ? located(hit.itemId) : null
+      const onPicture = found?.place ? found : null
+      if (hit && (onPicture || !active?.place || !inBox(active.box, active.space.toMask(p)))) {
         if (hit.itemId) pickItem(hit.itemId)
         else pickMask(hit.maskId)
         id = hit.itemId
-        target = onPicture || null
+        target = onPicture
       }
-      if (target && !inBox(target.box, target.space.toMask(p))) return
+      if (!target?.place || !inBox(target.box, target.space.toMask(p))) return
     }
     if (!id || !target) return
     svg.current!.setPointerCapture(e.pointerId)
-    const { place: start, box, space } = target
-    drag.current = { id, start, box, space, from: space.toMask(p), corner, x: e.clientX, y: e.clientY, moving: false }
+    drag.current = { ...target, id, grip, from: target.space.toMask(p), x: e.clientX, y: e.clientY, moving: false }
     endDrag()
   }
 
@@ -94,9 +119,12 @@ export function PictureOverlay({ size, scene, fields }: {
     d.moving ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3
     if (!d.moving) return
     const to = d.space.toMask(pointer(e))
-    const by = { x: to.x - d.from.x, y: to.y - d.from.y }
-    const place = d.corner < 0 ? movedPlace(d.start, d.box, by) : resizedPlace(d.start, d.box, d.corner, to)
-    placePicture(d.id, 'drag-place', place)
+    if (d.grip === 'turn') turnItem(d.id, 'drag-turn', turnedBy(d.box, d.from, to))
+    else if (d.place) {
+      const by = { x: to.x - d.from.x, y: to.y - d.from.y }
+      const place = d.grip === 'move' ? movedPlace(d.place, d.box, by) : resizedPlace(d.place, d.box, d.grip, to)
+      placePicture(d.id, 'drag-place', place)
+    }
   }
 
   const onPointerUp = (): void => {
@@ -106,7 +134,7 @@ export function PictureOverlay({ size, scene, fields }: {
 
   const zoom = useRef((_by: number): void => {})
   zoom.current = (by) => {
-    if (itemId && active) placePicture(itemId, 'zoom', zoomedPlace(active.place, by))
+    if (itemId && active?.place) placePicture(itemId, 'zoom', zoomedPlace(active.place, by))
   }
   useEffect(() => {
     const el = svg.current!
@@ -128,17 +156,17 @@ export function PictureOverlay({ size, scene, fields }: {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
-      {active && (
+      {active && centre && handle && (
         <>
           <polygon
-            className="picture-outline"
+            className={`picture-outline ${active.place ? 'movable' : ''}`}
             points={boxOutline(active.box, active.space).map(toPixels).map((p) => `${p.x},${p.y}`).join(' ')}
           />
           {corners.map((c, i) => (
             <rect
               key={i}
               data-corner={i}
-              className={`picture-corner ${i % 2 ? 'rising' : 'falling'}`}
+              className={`picture-corner ${(c.x - centre.x) * (c.y - centre.y) > 0 ? 'falling' : 'rising'}`}
               x={c.x - HANDLE}
               y={c.y - HANDLE}
               width={HANDLE * 2}
@@ -146,6 +174,11 @@ export function PictureOverlay({ size, scene, fields }: {
               rx="2"
             />
           ))}
+          <g data-turn className="picture-turn" transform={`translate(${handle.x} ${handle.y})`}>
+            <title>{t.content.turnHandle}</title>
+            <circle r="13" />
+            <path d="M5.500 0a5.500 5.500 0 1 1-1.800-4.100M4.200-7.500v3.700H.5" />
+          </g>
         </>
       )}
     </svg>

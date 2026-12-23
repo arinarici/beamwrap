@@ -27,6 +27,26 @@ export function isFilled(m: MaskLayers, i: number): boolean {
   return m.edits[i] === KEEP ? (m.auto[i] | m.shapes[i]) !== 0 : m.edits[i] === ADD
 }
 
+/** The smallest of `others` that covers most of `mask`: the object it was drawn on. */
+export function drawnOn<M extends { layers: MaskLayers }>(mask: MaskLayers, others: M[]): M | null {
+  let best: M | null = null
+  let smallest = Infinity
+  for (const other of others) {
+    let size = 0
+    let own = 0
+    let both = 0
+    for (let i = 0; i < mask.edits.length; i++) {
+      const on = isFilled(other.layers, i)
+      if (on) size++
+      if (!isFilled(mask, i)) continue
+      own++
+      if (on) both++
+    }
+    if (both > own / 2 && size < smallest) [best, smallest] = [other, size]
+  }
+  return best
+}
+
 /** The tightest convex outline around the mask. Empty for an empty mask. */
 export function outline(m: MaskLayers): Pt[] {
   const ends: Pt[] = []

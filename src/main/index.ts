@@ -31,6 +31,10 @@ let control: BrowserWindow | null = null
 let output: BrowserWindow | null = null
 let outputDisplayId: number | null = null
 let sleepBlocker: number | null = null
+/** Changes that autosave has not written yet. */
+let unwritten = false
+/** Closing, as soon as they are. */
+let leaving: NodeJS.Timeout | null = null
 
 async function serveApp(request: Request): Promise<Response> {
   const path = normalize(join(rendererRoot, decodeURIComponent(new URL(request.url).pathname)))
@@ -75,8 +79,19 @@ function createControl(): void {
     trafficLightPosition: { x: 18, y: 22 },
     webPreferences
   })
+  control.on('close', (e) => {
+    if (!unwritten || !control || control.webContents.isCrashed()) return
+    e.preventDefault()
+    if (leaving) return
+    control.webContents.send('quit')
+    // Never keep the app open over this, whatever goes wrong.
+    leaving = setTimeout(() => control?.destroy(), 3000)
+  })
   control.on('closed', () => {
     control = null
+    unwritten = false
+    if (leaving) clearTimeout(leaving)
+    leaving = null
     output?.close()
   })
   load(control, 'index.html')
@@ -236,6 +251,10 @@ function registerIpc(): void {
   ipcMain.handle('project:save', (_e, text: string, saveAs: boolean) => files.saveProject(parent(), text, saveAs))
   ipcMain.handle('project:forget', () => files.forgetProjectPath())
   ipcMain.handle('project:autosave', (_e, text: string) => files.autosave(text))
+  ipcMain.on('project:unwritten', (_e, pending: boolean) => {
+    unwritten = pending
+    if (leaving && !pending) control?.close()
+  })
   ipcMain.handle('project:loadAutosave', () => files.loadAutosave())
   ipcMain.handle('project:confirmDiscard', async () => {
     const { response } = await dialog.showMessageBox(parent(), {

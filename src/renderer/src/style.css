@@ -145,8 +145,12 @@ button.tool.active { background: var(--accent); color: var(--accent-text); }
 .group .mask-list { margin: 0; }
 .mask-list li { display: flex; align-items: center; border-radius: 10px; background: var(--raised); }
 .mask-list li.active { box-shadow: inset 0 0 0 2px var(--accent); }
+.mask-list li.along { box-shadow: inset 0 0 0 1px var(--accent); }
 .mask-name { flex: 1; min-width: 0; min-height: 46px; justify-content: flex-start; background: none; padding: 0 12px; overflow: hidden; text-align: left; }
 .mask-name i { width: 16px; height: 16px; border-radius: 5px; flex: none; }
+.mask-name span, .moves-with span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves-with { max-width: 60%; gap: 4px; }
+.moves-with .icon { width: 14px; height: 14px; }
 .field { display: flex; flex-direction: column; gap: 8px; }
 .name-field { flex-direction: row; }
 .name-field input:first-child {
@@ -230,10 +234,15 @@ button.play[aria-pressed='true'] { background: var(--accent); color: var(--accen
 .popover button[aria-checked='true'] { color: var(--accent); }
 
 .picture-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; }
-.picture-outline { fill: transparent; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; cursor: move; }
+.picture-outline { fill: transparent; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.picture-outline.movable { cursor: move; }
 .picture-corner { fill: #fff; stroke: #101114; stroke-width: 1.5; }
 .picture-corner.falling { cursor: nwse-resize; }
 .picture-corner.rising { cursor: nesw-resize; }
+.picture-turn { cursor: grab; }
+.picture-turn:active { cursor: grabbing; }
+.picture-turn circle { fill: #fff; stroke: #101114; stroke-width: 1.5; }
+.picture-turn path { fill: none; stroke: #101114; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 footer { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); min-height: 75px; }
 footer .muted { max-width: 58ch; }

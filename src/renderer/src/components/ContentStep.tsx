@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { FONTS, isSurfaceEffect, reliefOf, rowsOf, usesRelief } from '../../../shared/content'
+import { FONTS, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll } from '../../../shared/content'
 import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
-import { addItem, mergeParts, patchItem, pickMask, placePicture, playAll, set, splitMask, useStore } from '../store'
+import { addItem, mergeParts, patchItem, pickMask, placePicture, playAll, set, splitMask, turnItem, useStore } from '../store'
 import { t } from '../strings'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { Icon } from './Icon'
@@ -140,6 +140,17 @@ function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.
   const slider = (key: 'speed' | 'intensity' | 'size' | 'relief', value: number, label = t.content[key]): React.JSX.Element => (
     <Slider label={label} value={value} min={0} max={100} unit="" onChange={(v) => edit(key, { [key]: v })} />
   )
+  const turn = turnOf(c)
+  const turning = (
+    <>
+      <Slider label={t.content.turn} value={turn} min={-180} max={180} step={0.5} unit="°" onChange={(v) => turnItem(item.id, 'turn', v)} />
+      {turn !== 0 && (
+        <button className="wide" onClick={() => turnItem(item.id, null, 0)}>
+          {t.content.straighten}
+        </button>
+      )}
+    </>
+  )
   if (c.kind === 'color') return <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
   if (c.kind === 'effect')
     return (
@@ -193,6 +204,8 @@ function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.
           onChange={(scroll) => edit(null, { scroll })}
         />
         {c.scroll !== 'off' && slider('speed', c.speed)}
+        {turning}
+        <p className="muted">{t.content.turnHint}</p>
       </>
     )
   return (
@@ -207,7 +220,7 @@ function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.
         options={['fill', 'fit']}
         names={t.content.fits}
         value={c.fit}
-        onChange={(fit) => edit(null, { fit, place: undefined })}
+        onChange={(fit) => edit(null, { fit, place: turn ? { ...CENTRED, turn } : undefined })}
       />
       <Slider
         label={t.content.size}
@@ -217,9 +230,10 @@ function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.
         unit="%"
         onChange={(v) => placePicture(item.id, 'zoom', { ...(c.place ?? CENTRED), zoom: v / 100 })}
       />
+      {turning}
       <p className="muted">{t.content.placeHint}</p>
       {c.place && (c.place.x !== 0 || c.place.y !== 0) && (
-        <button className="wide" onClick={() => placePicture(item.id, null, { ...CENTRED, zoom: c.place!.zoom })}>
+        <button className="wide" onClick={() => placePicture(item.id, null, { ...c.place!, x: 0, y: 0 })}>
           {t.content.recentre}
         </button>
       )}

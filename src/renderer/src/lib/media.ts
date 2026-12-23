@@ -21,15 +21,16 @@ function wrap(ctx: OffscreenCanvasRenderingContext2D, text: string, width: numbe
 }
 
 /**
- * Draws text to fill a mask `aspect` times as wide as it is high. Scrolling
- * text becomes one long strip that repeats without a seam.
+ * Draws text for a room `tall` times as high as the mask and `aspect` times as
+ * wide as it is high itself. Scrolling text becomes one long strip that repeats
+ * without a seam.
  */
-export function drawText(content: TextContent, aspect: number): OffscreenCanvas {
+export function drawText(content: TextContent, aspect: number, tall: number): OffscreenCanvas {
   const scrolls = content.scroll !== 'off'
-  let height = Math.round(Math.min(1080, 2560 / aspect))
+  let height = Math.round(Math.min(1080 * tall, 2560 / aspect, 2560))
   const canvas = new OffscreenCanvas(1, 1)
   const ctx = canvas.getContext('2d')!
-  const share = 0.05 + (content.size / 100) * 0.9
+  const share = (0.05 + (content.size / 100) * 0.9) / tall
   const font = (): string => `700 ${Math.round(height * share)}px "${content.font}", "Helvetica Neue", sans-serif`
   const single = content.text.replaceAll('\n', '   ')
   ctx.font = font()

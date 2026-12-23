@@ -1,8 +1,9 @@
-import { isSurfaceEffect, reliefOf } from '../../../shared/content'
+import { isSurfaceEffect, reliefOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
-import { pictureBox } from '../../../shared/place'
+import { direction, pictureBox, textBox } from '../../../shared/place'
+import type { Box } from '../../../shared/place'
 import { sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
 import type { Size, Surface } from '../../../shared/surface'
@@ -125,6 +126,7 @@ uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
+uniform vec2 uTurn;
 uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
@@ -157,6 +159,11 @@ vec3 shiftHue(vec3 c, float turn) {
   float a = turn * 6.2831853, s = sin(a), k = cos(a);
   vec3 axis = vec3(0.57735);
   return max(c * k + cross(axis, c) * s + axis * dot(axis, c) * (1.0 - k), 0.0);
+}
+// Where this spot falls in a picture that may be turned, 0 to 1 on both axes.
+vec2 inPicture(vec2 uv) {
+  vec2 d = (uv - uBox.xy) * vec2(uAspect, 1.0);
+  return vec2(dot(d, uTurn), dot(d, vec2(-uTurn.y, uTurn.x))) / (uBox.zw * vec2(uAspect, 1.0)) + 0.5;
 }
 vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
 }
@@ -192,7 +199,7 @@ ${skip ? '  if (a <= 0.0) discard;' : ''}
 const SOLID = 'return uColor;'
 
 const PICTURE = `
-  vec2 s = (uv - uBox.xy) / uBox.zw + 0.5;
+  vec2 s = inPicture(uv);
   vec4 c = texture(uPicture, s);
   vec2 inside = clamp(1.0 + min(s, 1.0 - s) / max(fwidth(s), 1e-6), 0.0, 1.0);
   c *= inside.x * inside.y;
@@ -200,7 +207,9 @@ const PICTURE = `
   return c.rgb;`
 
 const STRIP = `
-  vec4 c = texture(uPicture, vec2(uv.x * uAspect / uPictureAspect + uShift, uv.y));
+  vec2 s = inPicture(uv);
+  vec4 c = texture(uPicture, vec2(s.x * uBox.z * uAspect / (uBox.w * uPictureAspect) + uShift, s.y));
+  c *= clamp(1.0 + min(s.y, 1.0 - s.y) / max(fwidth(s.y), 1e-6), 0.0, 1.0);
   cover = c.a;
   return c.rgb;`
 
@@ -221,7 +230,6 @@ interface Mix {
 }
 
 const WHOLLY: Mix = { reveal: 1, wipe: false, leaving: false }
-const FULL_BOX = { x: 0.5, y: 0.5, w: 1, h: 1 }
 
 const UNIT = rectQuad(0, 0, 1, 1)
 const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: true }
@@ -523,7 +531,8 @@ export class SceneRenderer {
       gl.uniform3f(program.at('uColor'), ...parseColor(content.color))
     } else {
       const strip = content.kind === 'text' && content.scroll !== 'off'
-      const picture = this.picture(item.itemId, content, aspect, item.local, usedTexts)
+      const room = textBox(turnOf(content), aspect)
+      const picture = this.picture(item.itemId, content, room, item.local, usedTexts)
       program = this.use(picture ? (strip ? 'strip' : 'picture') : 'solid')
       // Black until the picture is there.
       gl.uniform3f(program.at('uColor'), 0, 0, 0)
@@ -531,11 +540,12 @@ export class SceneRenderer {
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_2D, picture.texture)
         gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
-        const box = content.kind === 'text' ? FULL_BOX : pictureBox(content.fit, content.place, aspect, picture.aspect)
+        const box = content.kind === 'text' ? room : pictureBox(content.fit, content.place, aspect, picture.aspect)
         gl.uniform4f(program.at('uBox'), box.x, box.y, box.w, box.h)
+        gl.uniform2f(program.at('uTurn'), ...direction(box.turn))
         if (strip) {
           const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now)
-          const shift = ((travelled / picture.aspect) % 1) * (content.scroll === 'left' ? 1 : -1)
+          const shift = ((travelled / box.h / picture.aspect) % 1) * (content.scroll === 'left' ? 1 : -1)
           gl.uniform1f(program.at('uShift'), shift)
         }
       }
@@ -574,17 +584,18 @@ export class SceneRenderer {
   }
 
   private picture(
-    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' }>, aspect: number, local: number, usedTexts: Set<string>
+    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' }>, room: Box, local: number, usedTexts: Set<string>
   ): Picture | null {
     const { gl } = this
     if (content.kind === 'image') return this.images.get(content.imageId) ?? null
     if (content.kind === 'text') {
-      const { speed: _speed, ...look } = content
-      const key = JSON.stringify([look, Math.round(aspect * 100)])
+      const { speed: _speed, turn: _turn, ...look } = content
+      const aspect = (room.w * room.aspect) / room.h
+      const key = JSON.stringify([look, Math.round(aspect * 100), Math.round(room.h * 100)])
       usedTexts.add(key)
       let text = this.texts.get(key)
       if (!text) {
-        const canvas = drawText(content, aspect)
+        const canvas = drawText(content, aspect, room.h)
         const texture = this.texture(gl.REPEAT)
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
         this.upload(canvas, true)

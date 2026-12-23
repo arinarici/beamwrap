@@ -1,5 +1,6 @@
 // Shared by the end-to-end tests: starts the built app and drives it the way a person would.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -165,6 +166,25 @@ export const colorShare = (page, [r, g, b], canvas = 'canvas') =>
     [r, g, b]
   )
 
+/** Width over height of the area a color covers. */
+export const colorProportions = (page, [r, g, b]) =>
+  page.locator('canvas').evaluate(
+    (c, [r, g, b]) => {
+      const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      let [left, top, right, bottom] = [c.width, c.height, 0, 0]
+      for (let i = 0; i < d.length; i += 4) {
+        if (Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) >= 30) continue
+        const x = (i / 4) % c.width
+        const y = Math.floor(i / 4 / c.width)
+        left = Math.min(left, x), right = Math.max(right, x + 1), top = Math.min(top, y), bottom = Math.max(bottom, y + 1)
+      }
+      return (right - left) / (bottom - top)
+    },
+    [r, g, b]
+  )
+
 export const solidPicture = (page, color) =>
   page.evaluate((color) => {
     const c = document.createElement('canvas')
@@ -236,3 +256,54 @@ export const drawPhoto = (page) =>
     x.fillRect(1060, 740, 340, 330)
     return c.toDataURL('image/png').split(',')[1]
   })
+
+/** A wall with one mask, open in the Content step, and what tests of that step need. */
+export async function contentStage(s) {
+  const page = await s.launch(OFFLINE)
+  await s.dialogs(s.write('Guitar.png', await drawPhoto(page)))
+  await page.getByRole('button', { name: 'Choose photo…' }).click()
+  await page.locator('.mask-surface').waitFor()
+  await page.getByRole('button', { name: 'Shape' }).click()
+  for (const [x, y] of [[200, 150], [1400, 150], [1400, 900], [200, 900], [200, 150]]) await s.clickPhoto(x, y)
+  await page.getByRole('button', { name: 'Next: align it' }).click()
+  await page.getByRole('button', { name: 'Next: add content' }).click()
+  const projector = await s.openPreview()
+  await projector.locator('canvas').waitFor()
+  const share = (color, on = projector) => colorShare(on, color)
+  return {
+    page,
+    projector,
+    share,
+    clips: page.locator('.clip'),
+    items: async (mask = 0) => (await s.save()).masks[mask].items,
+    /** Waits until a color is on the projector. */
+    async shows(color, what, enough = 0.02) {
+      let now = 0
+      for (const end = Date.now() + 8000; Date.now() < end && now < enough; ) {
+        now = await share(color)
+        if (now < enough) await projector.waitForTimeout(50)
+      }
+      if (now < enough) throw new Error(`${what} is not on the projector (${now})`)
+    },
+    async add(where, kind) {
+      await page.locator('.add-clip').getByRole('button', { name: where }).click()
+      await page.locator('.kinds').getByRole('button', { name: kind }).click()
+    },
+    async center(locator) {
+      const b = await locator.boundingBox()
+      return [b.x + b.width / 2, b.y + b.height / 2]
+    },
+    /** A MOV of two seconds: blue, then yellow. */
+    async video() {
+      const path = join(s.work, 'Clip 1.mov')
+      const recorded = s.write('recorded.mp4', await recordVideo(page))
+      execFileSync('/usr/bin/avconvert', ['--preset', 'PresetHighestQuality', '--source', recorded, '--output', path], { stdio: 'ignore' })
+      return path
+    }
+  }
+}
+
+export const RED = [255, 0, 0]
+export const GREEN = [0, 255, 0]
+export const BLUE = [0, 0, 255]
+export const YELLOW = [255, 255, 0]

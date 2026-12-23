@@ -7,6 +7,7 @@ import { ContentStep } from './components/ContentStep'
 import { Icon } from './components/Icon'
 import { MaskStep } from './components/MaskStep'
 import { PhotoStep } from './components/PhotoStep'
+import { connectAutosave } from './lib/autosave'
 import { decodePhoto } from './lib/photo'
 import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
@@ -131,11 +132,7 @@ export function App(): React.JSX.Element {
     return () => off.forEach((fn) => fn())
   }, [])
 
-  useEffect(() => {
-    if (!ready) return
-    const timer = setTimeout(() => void serialize(doc).then(window.api.autosave), 1000)
-    return () => clearTimeout(timer)
-  }, [doc, ready])
+  useEffect(() => (ready ? connectAutosave() : undefined), [ready])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

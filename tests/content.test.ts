@@ -33,6 +33,9 @@ describe('sequence', () => {
     expect(isValidItem({ ...list[0], duration: 0 }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { kind: 'image', imageId: 'x', name: '', fit: 'fill' } }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { kind: 'effect', effect: 'nope' as never, color: '#ffffff', speed: 1, intensity: 1, size: 1 } }, has)).toBe(false)
+    const text = { kind: 'text' as const, text: 'a', font: 'b', color: '#ffffff', size: 1, scroll: 'off' as const, speed: 1 }
+    expect(isValidItem({ ...list[0], content: { ...text, turn: -90 } }, has)).toBe(true)
+    expect(isValidItem({ ...list[0], content: { ...text, turn: 500 } }, has)).toBe(false)
   })
 })
 

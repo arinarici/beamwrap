@@ -1,3 +1,4 @@
+import { surfaceOf } from '../../../shared/align'
 import { rowsOf, showingAt } from '../../../shared/content'
 import type { Item } from '../../../shared/content'
 import type { Surface } from '../../../shared/surface'
@@ -25,10 +26,10 @@ export function projectorItems(scene: Scene, now: number): DrawItem[] {
   const items: DrawItem[] = []
   if (aligning && scene.photoOpacity > 0) items.push({ kind: 'photo', surface: active, opacity: scene.photoOpacity })
   for (const m of scene.masks) {
-    if (!m.visible) continue
+    const surface = surfaceOf(m, scene)
+    if (!m.visible || !surface) continue
     if (!aligning && m.frame && m.items.length) {
       const { frame } = m
-      const surface = m.own ?? scene.shared
       for (const [i, row] of rowsOf(m.items).entries()) {
         const showing = showingAt(row, now - scene.startedAt, scene.hold)
         if (!showing) continue
@@ -48,7 +49,7 @@ export function projectorItems(scene: Scene, now: number): DrawItem[] {
     items.push({
       kind: 'mask',
       id: m.id,
-      surface: m.own ?? scene.shared,
+      surface,
       color: m.color,
       grow: m.grow,
       feather: m.feather,

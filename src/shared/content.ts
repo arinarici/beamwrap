@@ -24,6 +24,8 @@ export interface Place {
   x: number
   y: number
   zoom: number
+  /** Degrees clockwise. Unset is straight. */
+  turn?: number
 }
 
 /** Slider values run from 0 to 100, with 50 as the normal setting. */
@@ -36,7 +38,10 @@ export type Content =
     }
   | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
   | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
-  | { kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number }
+  | {
+      kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number
+      turn?: number
+    }
 
 export type Transition = 'cut' | 'fade' | 'wipe'
 
@@ -59,6 +64,9 @@ export const reliefOf = (c: Effect): number => c.relief ?? (isSurfaceEffect(c.ef
 export const usesRelief = (c: Content): boolean => c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
 
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'
+
+/** Degrees clockwise. */
+export const turnOf = (c: Content): number => (c.kind === 'text' ? c.turn : isPicture(c) ? c.place?.turn : 0) ?? 0
 
 export const MIN_DURATION = 1
 export const MAX_DURATION = 120
@@ -123,12 +131,13 @@ const isText = (v: unknown): v is string => typeof v === 'string'
 const isPercent = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 100
 const isColor = (v: unknown): boolean => isText(v) && /^#[0-9a-f]{6}$/i.test(v)
 
+const isTurn = (v: number): boolean => Math.abs(v) <= 180
 const isPlace = (p: Place): boolean => [p.x, p.y, p.zoom].every(Number.isFinite) && p.zoom > 0
 
 /** Checks an item read from a project file. */
 export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean {
   const c = i.content
-  if (!Number.isInteger(i.layer) || i.layer < 0) return false
+  if (!Number.isInteger(i.layer) || i.layer < 0 || !isTurn(turnOf(c))) return false
   const timed = isText(i.id) && i.duration >= MIN_DURATION && i.duration <= MAX_DURATION
   if (!timed || !['cut', 'fade', 'wipe'].includes(i.transition)) return false
   if (c.kind === 'color') return isColor(c.color)

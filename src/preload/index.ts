@@ -22,6 +22,8 @@ const api: Api = {
   forgetProjectPath: () => ipcRenderer.invoke('project:forget'),
   confirmDiscard: () => ipcRenderer.invoke('project:confirmDiscard'),
   autosave: (text) => ipcRenderer.invoke('project:autosave', text),
+  unwritten: (pending) => ipcRenderer.send('project:unwritten', pending),
+  onQuit: listen('quit'),
   loadAutosave: () => ipcRenderer.invoke('project:loadAutosave'),
   onMenu: listen('menu'),
   outputStatus: () => ipcRenderer.invoke('output:status'),

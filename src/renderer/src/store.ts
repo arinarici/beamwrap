@@ -1,14 +1,15 @@
 import { create } from 'zustand'
+import { leaderOf, relink, surfaceOf } from '../../shared/align'
 import { MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, raiseLayer } from '../../shared/content'
 import type { Content, Item, Place } from '../../shared/content'
 import { cellQuads } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { ADD, KEEP, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { ADD, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
-import { CENTRED } from '../../shared/place'
+import { CENTRED, withTurn } from '../../shared/place'
 import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
@@ -144,13 +145,25 @@ function refit(doc: Doc, output: Size): Doc {
   const base = doc.shared?.touched ? doc.shared : fittedSurface(doc.photo, output)
   return {
     ...doc,
-    shared: follow(base, doc.masks.filter((m) => !m.own)),
+    shared: follow(base, doc.masks.filter((m) => !leaderOf(m, doc.masks))),
     masks: doc.masks.map((m) => {
       if (!m.own) return m
-      const own = follow(m.own, [m])
+      const own = follow(m.own, doc.masks.filter((f) => leaderOf(f, doc.masks) === m))
       return own === m.own ? m : { ...m, own }
     })
   }
+}
+
+/** Keeps masks that move together together, and lets a mask that was empty join the object it is drawn on. */
+function link(before: Mask[], after: Mask[]): Mask[] {
+  if (before === after) return after
+  const masks = relink(before, after)
+  return masks.map((m) => {
+    const old = before.find((b) => b.id === m.id)
+    if (m.own || !old || old.layers === m.layers || maskOutline(old.layers).length || !maskOutline(m.layers).length) return m
+    const object = drawnOn(m.layers, masks.filter((o) => o !== m))
+    return object ? { ...m, follows: leaderOf(object, masks)?.id ?? null } : m
+  })
 }
 
 let lastKey: string | null = null
@@ -168,7 +181,8 @@ export function change(key: string | null, edit: (doc: Doc) => Doc): void {
   const merge = key !== null && key === lastKey && (key.startsWith('drag') || now - lastChange < 1000)
   lastKey = key
   lastChange = now
-  set({ doc: refit(edited, output.size), history: merge ? history : record(history, doc) })
+  const linked = { ...edited, masks: link(doc.masks, edited.masks) }
+  set({ doc: refit(linked, output.size), history: merge ? history : record(history, doc) })
 }
 
 export const endDrag = (): void => {
@@ -261,6 +275,7 @@ export function addMask(): string | null {
     guess: 'auto',
     shapes: [],
     own: null,
+    follows: null,
     items: [],
     part: null,
     layers: emptyLayers(doc.photo.width, doc.photo.height)
@@ -510,7 +525,7 @@ export function dragPhotoPoint(i: number, to: Pt, phase: DragPhase): void {
 export function pointsToMask(): void {
   const { doc, alignMaskId } = get()
   const own = doc.masks.find((m) => m.id === alignMaskId && m.own)
-  const corners = cornersOf(own ? [own] : doc.masks.filter((m) => !m.own))
+  const corners = cornersOf(doc.masks.filter((m) => leaderOf(m, doc.masks) === (own ?? null)))
   if (corners) editSurface(null, (s) => ({ ...rebuild(s, corners, s.grid), manual: false }))
 }
 
@@ -533,27 +548,29 @@ export function setGrid(grid: GridSize): void {
 export function resetAlignment(): void {
   const { alignMaskId, doc, output } = get()
   const own = doc.masks.find((m) => m.id === alignMaskId && m.own)
-  if (own) giveOwnAlignment(own.id)
-  else
-    change(null, (d) => (d.photo ? { ...d, shared: fittedSurface(d.photo, output.size) } : d))
+  if (own) change(null, (d) => (d.shared ? editMask(own.id, (m) => ({ ...m, own: ownFrom(d.shared!, m) }))(d) : d))
+  else change(null, (d) => (d.photo ? { ...d, shared: fittedSurface(d.photo, output.size) } : d))
   set({ selected: null })
 }
 
-/** Starts where the mask already is, with points around that mask only. */
-export function giveOwnAlignment(id: string): void {
-  change(null, (doc) => {
-    const mask = doc.masks.find((m) => m.id === id)
-    if (!mask || !doc.shared) return doc
-    const src = cornersOf([mask]) ?? doc.shared.src
-    const own = { ...rebuild(doc.shared, src, doc.shared.grid), touched: true, manual: false }
-    return editMask(id, (m) => ({ ...m, own }))(doc)
-  })
+/** The same position on the wall, with points around one mask only. */
+const ownFrom = (s: Surface, mask: Mask): Surface => ({
+  ...rebuild(s, cornersOf([mask]) ?? s.src, s.grid), touched: true, manual: false
+})
+
+/** Lets a mask move by itself. It starts where it already is. */
+export function alignAlone(id: string): void {
+  const mask = get().doc.masks.find((m) => m.id === id)
+  const surface = mask && surfaceOf(mask, get().doc)
+  if (surface && !mask.own) patchMask(id, null, { own: ownFrom(surface, mask), follows: null })
   set({ alignMaskId: id, selected: null })
 }
 
-export function followShared(id: string): void {
-  patchMask(id, null, { own: null })
-  set({ alignMaskId: null, selected: null })
+/** Lets a mask move with another one that has its own alignment, or with everything. */
+export function alignWith(id: string, leader: string | null): void {
+  const mask = get().doc.masks.find((m) => m.id === id)
+  if (mask?.own || mask?.follows !== leader) patchMask(id, null, { own: null, follows: leader })
+  set({ alignMaskId: leader, selected: null })
 }
 
 // ---- Content ----
@@ -665,6 +682,11 @@ export function placePicture(id: string, key: string | null, place: Place): void
   if (content && isPicture(content)) patchItem(id, key, { content: { ...content, place } })
 }
 
+export function turnItem(id: string, key: string | null, turn: number): void {
+  const content = findItem(id)?.content
+  if (content) patchItem(id, key, { content: withTurn(content, turn) })
+}
+
 /** Moves the picture being edited by about `dx`, `dy` screen pixels. */
 export function nudgePicture(dx: number, dy: number): boolean {
   const { itemId } = get()
@@ -715,7 +737,14 @@ export function splitMask(id: string, columns: number, rows: number): void {
     }
   })
   const usable = parts.filter((p) => cornersOf([p]))
-  change(null, (d) => ({ ...d, masks: d.masks.flatMap((m) => (m.id === id ? usable : [m])) }))
+  const [lead] = usable
+  // Parts of a mask with its own alignment go on moving together, and so does whatever followed it.
+  if (mask.own) for (const p of usable) if (p !== lead) Object.assign(p, { own: null, follows: lead.id })
+  change(null, (d) => ({
+    ...d,
+    masks: d.masks.flatMap((m) => (m.id === id ? usable : [m.follows === id ? { ...m, follows: lead.id } : m]))
+  }))
+  if (get().alignMaskId === id) set({ alignMaskId: lead.id, selected: null })
   // On to the part that still needs content.
   pickMask((usable.find((p) => !p.items.length) ?? usable[0]).id)
 }

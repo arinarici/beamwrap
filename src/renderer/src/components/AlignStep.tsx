@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
+import { leaderOf } from '../../../shared/align'
 import type { GridSize, PointId } from '../../../shared/surface'
 import {
-  currentSurface, dragPhotoPoint, followShared, giveOwnAlignment, goTo, pointsToMask, resetAlignment, set, setGrid,
-  useStore
+  alignAlone, alignWith, currentSurface, dragPhotoPoint, goTo, pointsToMask, resetAlignment, set, setGrid, useStore
 } from '../store'
 import { t } from '../strings'
+import { Icon } from './Icon'
 import { PointsOverlay } from './PointsOverlay'
+import { Popover } from './Popover'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { Slider } from './Slider'
 
@@ -83,25 +85,37 @@ function AlignPanel(): React.JSX.Element {
                 {t.align.shared}
               </button>
             </li>
-            {doc.masks.map((m) => (
-              <li key={m.id} className={m.id === alignMaskId ? 'active' : ''}>
-                <button
-                  className="mask-name"
-                  title={m.own ? undefined : t.align.own}
-                  onClick={() => (m.own ? pick(m.id) : giveOwnAlignment(m.id))}
-                >
-                  <i style={{ background: m.color }} />
-                  {m.name}
-                </button>
-                {m.own && (
-                  <button className="link" onClick={() => followShared(m.id)} title={t.align.follow}>
-                    {t.align.follow}
+            {doc.masks.map((m) => {
+              const leader = leaderOf(m, doc.masks)
+              const moves = (leader?.id ?? null) === alignMaskId
+              return (
+                <li key={m.id} className={m.id === alignMaskId ? 'active' : moves ? 'along' : ''}>
+                  <button className="mask-name" aria-pressed={moves} onClick={() => pick(leader?.id ?? null)}>
+                    <i style={{ background: m.color }} />
+                    <span>{m.name}</span>
                   </button>
-                )}
-              </li>
-            ))}
+                  <Popover
+                    label={t.align.movesWith(m.name)}
+                    className="link moves-with"
+                    options={[
+                      { label: t.align.withAll, icon: 'together', pressed: !leader, onPick: () => alignWith(m.id, null) },
+                      ...doc.masks
+                        .filter((o) => o.own && o !== m)
+                        .map((o) => ({
+                          label: t.align.withMask(o.name), icon: 'link' as const, pressed: leader === o,
+                          onPick: () => alignWith(m.id, o.id)
+                        })),
+                      { label: t.align.alone, icon: 'alone', pressed: leader === m, onPick: () => alignAlone(m.id) }
+                    ]}
+                  >
+                    <span>{!leader ? t.align.withAll : leader === m ? t.align.alone : t.align.withMask(leader.name)}</span>
+                    <Icon name="more" />
+                  </Popover>
+                </li>
+              )
+            })}
           </ul>
-          <p className="muted">{t.align.ownHint}</p>
+          <p className="muted">{t.align.targetHint}</p>
         </section>
 
         <section className="group">
