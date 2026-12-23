@@ -49,6 +49,15 @@ export async function chooseVideo(win: BrowserWindow): Promise<ChosenVideo | nul
   return { path, name: basename(path) }
 }
 
+export async function savePicture(win: BrowserWindow, name: string, data: Uint8Array): Promise<boolean> {
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: name,
+    filters: [{ name: 'Pictures', extensions: [extname(name).slice(1)] }]
+  })
+  if (!canceled) await writeFile(filePath, data)
+  return !canceled
+}
+
 /** Writes beside the target first, so a crash never leaves half a project. */
 async function writeSafely(path: string, text: string): Promise<void> {
   const partial = `${path}.tmp`

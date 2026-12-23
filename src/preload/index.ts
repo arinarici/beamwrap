@@ -17,6 +17,7 @@ const api: Api = {
   modelStatus: (name) => ipcRenderer.invoke('model:status', name),
   downloadModel: (name) => ipcRenderer.invoke('model:download', name),
   onModelStatus: listen('model:status'),
+  savePicture: (name, data) => ipcRenderer.invoke('picture:save', name, data),
   openProject: () => ipcRenderer.invoke('project:open'),
   saveProject: (text, saveAs) => ipcRenderer.invoke('project:save', text, saveAs),
   forgetProjectPath: () => ipcRenderer.invoke('project:forget'),

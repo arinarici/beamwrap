@@ -1,50 +1,40 @@
 import { useEffect, useState } from 'react'
 import { FONTS, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll } from '../../../shared/content'
+import { membersOf, shownGroup } from '../../../shared/group'
+import type { Group } from '../../../shared/group'
 import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
-import { addItem, mergeParts, patchItem, pickMask, placePicture, playAll, set, splitMask, turnItem, useStore } from '../store'
+import {
+  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placePicture, playAll,
+  set, splitMask, turnItem, useStore
+} from '../store'
+import type { Owner } from '../store'
 import { t } from '../strings'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { Icon } from './Icon'
+import { MaskList } from './MaskList'
 import { Popover } from './Popover'
 import { ReliefView } from './ReliefView'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { Slider } from './Slider'
-import { Timeline } from './Timeline'
+import { Timeline, contentName } from './Timeline'
 
 export function ContentStep(): React.JSX.Element {
-  const { doc, activeMaskId, itemId, mode } = useStore()
-  const mask = doc.masks.find((m) => m.id === activeMaskId) ?? doc.masks[0]
-  if (!mask) return <NoMaskYet text={t.content.noMask} />
-  const several = doc.masks.some((m) => rowsOf(m.items).some((r) => r.length > 1))
-  const split = (label: string, icon: 'columns2' | 'rows2' | 'columns3' | 'split', columns: number, rows: number) => ({
-    label, icon, onPick: () => splitMask(mask.id, columns, rows)
-  })
+  const state = useStore()
+  const { doc, itemId, mode } = state
+  const owner = currentOwner(state)
+  if (!owner) return <NoMaskYet text={t.content.noMask} />
+  const several = [...doc.masks, ...doc.groups].some((o) => rowsOf(o.items).some((r) => r.length > 1))
   return (
     <main className="workspace">
       <section className="stage-column">
         <div className="stage-title">
-          <h2>{t.content.shows(mask.name)}</h2>
-          <Popover
-            label={t.content.splitHint}
-            className="title-button"
-            options={[
-              ...(mask.part
-                ? [{ label: t.content.mergeParts(mask.part.name), icon: 'merge' as const, onPick: () => mergeParts(mask.id) }]
-                : []),
-              split(t.content.splits.columns2, 'columns2', 2, 1),
-              split(t.content.splits.rows2, 'rows2', 1, 2),
-              split(t.content.splits.columns3, 'columns3', 3, 1),
-              split(t.content.splits.grid, 'split', 2, 2)
-            ]}
-          >
-            <Icon name="split" />
-            {t.content.split}
-          </Popover>
+          <h2>{t.content.shows(owner.name)}</h2>
+          {!isGroup(owner) && <SplitMenu mask={owner} />}
           {several && (
             <button className="title-button play" aria-pressed={!itemId && mode === 'show'} onClick={playAll}>
               <Icon name="play" />
@@ -53,42 +43,85 @@ export function ContentStep(): React.JSX.Element {
           )}
         </div>
         <ProjectorPreview />
-        <Timeline mask={mask} />
+        <Timeline owner={owner} />
       </section>
-      <ContentPanel mask={mask} />
+      <ContentPanel owner={owner} />
     </main>
   )
 }
 
-function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
+function SplitMenu({ mask }: { mask: Mask }): React.JSX.Element {
+  const split = (label: string, icon: 'columns2' | 'rows2' | 'columns3' | 'split', columns: number, rows: number) => ({
+    label, icon, onPick: () => splitMask(mask.id, columns, rows)
+  })
+  return (
+    <Popover
+      label={t.content.splitHint}
+      className="title-button"
+      options={[
+        ...(mask.part
+          ? [{ label: t.content.mergeParts(mask.part.name), icon: 'merge' as const, onPick: () => mergeParts(mask.id) }]
+          : []),
+        split(t.content.splits.columns2, 'columns2', 2, 1),
+        split(t.content.splits.rows2, 'rows2', 1, 2),
+        split(t.content.splits.columns3, 'columns3', 3, 1),
+        split(t.content.splits.grid, 'split', 2, 2)
+      ]}
+    >
+      <Icon name="split" />
+      {t.content.split}
+    </Popover>
+  )
+}
+
+function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
   const { doc, itemId, adding } = useStore()
-  const item = mask.items.find((i) => i.id === itemId)
+  const item = owner.items.find((i) => i.id === itemId)
+  const group = isGroup(owner) ? owner : null
+  const mask = isGroup(owner) ? null : owner
+  const like = mask && shownGroup(mask, doc.groups)
+  /** The group this mask could go back to showing. */
+  const left = mask && mask.items.length > 0 ? doc.groups.find((g) => g.id === mask.group && g.items.length) : undefined
   return (
     <aside className="panel">
-      <div className="panel-scroll" key={item?.id ?? (adding === null ? mask.id : 'adding')}>
+      <div className="panel-scroll" key={item?.id ?? (adding === null ? owner.id : 'adding')}>
         {doc.masks.length > 1 && (
           <section className="group">
-            <ul className="mask-list">
-              {doc.masks.map((m) => (
-                <li key={m.id} className={m === mask ? 'active' : ''}>
-                  <button className="mask-name" aria-pressed={m === mask} onClick={() => pickMask(m.id)}>
-                    <i style={{ background: m.color }} />
-                    {m.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <MaskList
+              look={(masks, g) => ((g ?? masks[0]) === owner ? 'active' : '')}
+              onPick={(m) => pickMask(m.id)}
+              onPickGroup={(g) => pickGroup(g.id)}
+            />
           </section>
         )}
-        {item ? (
+        {group && <GroupOptions group={group} />}
+        {like && mask && adding === null ? (
           <section className="group">
-            <ContentEditor item={item} maskId={mask.id} />
+            <p>{t.content.likeGroup(like.name)}</p>
+            <button className="wide" onClick={() => pickGroup(like.id)}>
+              <Icon name="group" />
+              {t.content.changeGroup(like.name)}
+            </button>
+            <button className="wide" onClick={() => set({ adding: 0 })}>
+              {t.content.ownContent}
+            </button>
           </section>
-        ) : adding !== null || !mask.items.length ? (
-          <Gallery adding={mask.items.length ? adding : null} />
+        ) : item ? (
+          <section className="group">
+            <ContentEditor item={item} group={group} maskId={mask?.id ?? membersOf(owner.id, doc.masks)[0].id} />
+          </section>
+        ) : adding !== null || !owner.items.length ? (
+          <Gallery adding={owner.items.length || like ? adding : null} group={group} copy={like && mask ? { from: like.name, to: mask.id } : null} />
         ) : (
           <section className="group">
             <p className="muted">{t.content.pickHint}</p>
+          </section>
+        )}
+        {left && mask && (
+          <section className="group">
+            <button className="wide quiet" onClick={() => joinContent([mask.id])}>
+              {t.content.backToGroup(left.name)}
+            </button>
           </section>
         )}
       </div>
@@ -96,10 +129,60 @@ function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
   )
 }
 
-function Gallery({ adding }: { adding: number | 'top' | null }): React.JSX.Element {
+/** How a group's content is spread over its masks, and which of them go their own way. */
+function GroupOptions({ group }: { group: Group }): React.JSX.Element {
+  const masks = useStore((s) => s.doc.masks)
+  const apart = membersOf(group.id, masks).filter((m) => m.items.length)
+  if (!group.items.length)
+    return (
+      <section className="group">
+        <p className="muted">{t.content.toAll(group.name)}</p>
+      </section>
+    )
   return (
     <section className="group">
-      <h2>{adding === null ? t.content.choose : adding === 'top' ? t.content.chooseTop : t.content.chooseNext}</h2>
+      <Choice<'each' | 'whole'>
+        label={t.content.spread}
+        options={['each', 'whole']}
+        names={t.content.spreads}
+        value={group.whole ? 'whole' : 'each'}
+        onChange={(v) => patchGroup(group.id, null, { whole: v === 'whole' })}
+      />
+      {apart.length > 0 && (
+        <>
+          <p className="muted">{t.content.differs(apart.length)}</p>
+          <button className="wide" onClick={() => joinContent(apart.map((m) => m.id))}>
+            {t.content.sameForAll}
+          </button>
+        </>
+      )}
+    </section>
+  )
+}
+
+const newSeed = (): number => Math.floor(Math.random() * 1e6)
+const newMix = (): Content => ({ ...newEffect('waves'), mix: newSeed() })
+
+function Gallery({ adding, group, copy }: {
+  adding: number | 'top' | null
+  group: Group | null
+  /** Offers to start from what the mask shows now, as part of its group. */
+  copy: { from: string; to: string } | null
+}): React.JSX.Element {
+  return (
+    <section className="group">
+      <h2>{adding === null || copy ? t.content.choose : adding === 'top' ? t.content.chooseTop : t.content.chooseNext}</h2>
+      {group && (
+        <button className="big primary" onClick={() => addItem(newMix())}>
+          <Icon name="shuffle" />
+          {t.content.mix}
+        </button>
+      )}
+      {copy && (
+        <button className="wide" onClick={() => leaveContent(copy.to)}>
+          {t.content.startFrom(copy.from)}
+        </button>
+      )}
       <div className="kinds">
         <button onClick={() => void chooseImage()}>
           <Icon name="photo" />
@@ -133,7 +216,7 @@ function Gallery({ adding }: { adding: number | 'top' | null }): React.JSX.Eleme
   )
 }
 
-function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.JSX.Element {
+function ContentEditor({ item, group, maskId }: { item: Item; group: Group | null; maskId: string }): React.JSX.Element {
   const c = item.content
   const edit = (key: string | null, patch: Partial<Content>): void =>
     patchItem(item.id, key, { content: { ...c, ...patch } as Content })
@@ -155,19 +238,33 @@ function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.
   if (c.kind === 'effect')
     return (
       <>
-        <h2>{t.effects[c.effect]}</h2>
-        <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
+        <h2>{contentName(c)}</h2>
+        {c.mix === undefined ? (
+          <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
+        ) : (
+          <button className="wide primary" onClick={() => edit(null, { mix: c.mix! + 1 })}>
+            <Icon name="shuffle" />
+            {t.content.shuffle}
+          </button>
+        )}
         {slider('speed', c.speed)}
         {slider('intensity', c.intensity)}
         {slider('size', c.size)}
         {slider('relief', reliefOf(c), isSurfaceEffect(c.effect) ? t.content.relief : t.content.follow)}
         {usesRelief(c) && <ReliefView maskId={maskId} />}
-        <h2>{t.content.otherEffect}</h2>
+        <h2>{c.mix === undefined ? t.content.otherEffect : t.content.oneEffect}</h2>
+        {group && c.mix === undefined && (
+          <button className="wide" onClick={() => edit(null, { effect: 'waves', mix: newSeed(), relief: undefined })}>
+            <Icon name="shuffle" />
+            {t.content.mix}
+          </button>
+        )}
         <EffectTiles
-          current={c.effect}
+          current={c.mix === undefined ? c.effect : undefined}
           onPick={(effect) =>
             edit(null, {
               effect,
+              mix: undefined,
               color: c.color === EFFECT_COLOR[c.effect] ? EFFECT_COLOR[effect] : c.color,
               // The slider means something else on the other kind of effect.
               relief: isSurfaceEffect(effect) === isSurfaceEffect(c.effect) ? c.relief : undefined

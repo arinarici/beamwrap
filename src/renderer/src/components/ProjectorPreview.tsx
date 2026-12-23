@@ -1,5 +1,7 @@
 import { useMemo, useRef } from 'react'
+import { surfaceOf } from '../../../shared/align'
 import { surfaceLines, surfacePoints } from '../../../shared/surface'
+import type { DrawItem } from '../lib/gl'
 import { allItems, isAnimated, projectorItems } from '../lib/scene'
 import { currentScene, currentSurface, distanceField, dragPoint, goTo, set, useStore } from '../store'
 import { t } from '../strings'
@@ -22,6 +24,11 @@ export function ProjectorPreview(): React.JSX.Element {
     [doc.images]
   )
   const scene = currentScene(state)
+  /** Marks the masks that are pointed at in the list. Only here, not on the projector. */
+  const marks = scene.masks.flatMap((m): DrawItem[] => {
+    const at = state.pointed.includes(m.id) && surfaceOf(m, scene)
+    return at ? [{ kind: 'mask', id: m.id, surface: at, color: '#ffffff', grow: m.grow, feather: 0, fill: 0.3, outline: 4 }] : []
+  })
   return (
     <div className="fit-frame" ref={frame}>
       <div className="projector" style={fit}>
@@ -33,7 +40,7 @@ export function ProjectorPreview(): React.JSX.Element {
           images={images}
           reliefs={state.reliefs}
           upcoming={allItems(scene)}
-          items={(now) => projectorItems(scene, now)}
+          items={(now) => [...projectorItems(scene, now), ...marks]}
           animated={isAnimated(scene)}
         />
         {mode === 'show' && step === 'content' && <PictureOverlay size={fit} scene={scene} fields={fields} />}

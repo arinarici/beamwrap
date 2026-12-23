@@ -62,7 +62,7 @@ await new Session().run(async (s) => {
   s.ok('changing the mask reads the shape again')
 
   const saved = await s.save()
-  assert.equal(saved.version, 6)
+  assert.equal(saved.version, 7)
   assert.deepEqual(s.problems, [])
   await s.app.close()
   page = await s.launch(OFFLINE)
@@ -73,7 +73,8 @@ await new Session().run(async (s) => {
 
   const old = JSON.parse(readFileSync(s.project, 'utf8'))
   old.version = 4
-  for (const m of old.masks) for (const added of ['part', 'follows']) delete m[added]
+  delete old.groups
+  for (const m of old.masks) for (const added of ['part', 'follows', 'group']) delete m[added]
   const oldPath = join(s.work, 'Old.pmap')
   writeFileSync(oldPath, JSON.stringify(old))
   await s.dialogs(oldPath)
@@ -83,7 +84,7 @@ await new Session().run(async (s) => {
   await page.locator('header strong', { hasText: 'Old' }).waitFor()
   s.project = oldPath
   const reopened = await s.save()
-  assert.equal(reopened.version, 6)
+  assert.equal(reopened.version, 7)
   assert.deepEqual(reopened.masks[0].items, old.masks[0].items)
   assert.deepEqual(s.problems, [])
   s.ok('a project from the previous version opens')

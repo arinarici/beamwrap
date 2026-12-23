@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import type { Item } from '../../../shared/content'
+import type { DistanceField } from '../../../shared/mask'
 import type { Relief } from '../../../shared/relief'
 import type { Size } from '../../../shared/surface'
 import { SceneRenderer } from '../lib/gl'
-import type { DistanceField, DrawItem } from '../lib/gl'
+import type { DrawItem } from '../lib/gl'
 
 interface Props {
   size: Size

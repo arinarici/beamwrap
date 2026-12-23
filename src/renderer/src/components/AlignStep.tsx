@@ -1,11 +1,14 @@
 import { useMemo } from 'react'
 import { leaderOf } from '../../../shared/align'
+import { membersOf } from '../../../shared/group'
 import type { GridSize, PointId } from '../../../shared/surface'
 import {
-  alignAlone, alignWith, currentSurface, dragPhotoPoint, goTo, pointsToMask, resetAlignment, set, setGrid, useStore
+  alignAlone, alignWith, currentSurface, dragPhotoPoint, goTo, pointsToMask, resetAlignment, set, setGrid, toggleGroup, useStore
 } from '../store'
+import type { Mask } from '../lib/project'
 import { t } from '../strings'
 import { Icon } from './Icon'
+import { MaskList } from './MaskList'
 import { PointsOverlay } from './PointsOverlay'
 import { Popover } from './Popover'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
@@ -65,6 +68,7 @@ function AlignPanel(): React.JSX.Element {
   const { doc, alignMaskId, photoOpacity } = state
   const surface = currentSurface(state)!
   const pick = (id: string | null): void => set({ alignMaskId: id, selected: null })
+  const leadOf = (m: Mask): string | null => leaderOf(m, doc.masks)?.id ?? null
   return (
     <aside className="panel">
       <div className="panel-scroll">
@@ -85,36 +89,20 @@ function AlignPanel(): React.JSX.Element {
                 {t.align.shared}
               </button>
             </li>
-            {doc.masks.map((m) => {
-              const leader = leaderOf(m, doc.masks)
-              const moves = (leader?.id ?? null) === alignMaskId
-              return (
-                <li key={m.id} className={m.id === alignMaskId ? 'active' : moves ? 'along' : ''}>
-                  <button className="mask-name" aria-pressed={moves} onClick={() => pick(leader?.id ?? null)}>
-                    <i style={{ background: m.color }} />
-                    <span>{m.name}</span>
-                  </button>
-                  <Popover
-                    label={t.align.movesWith(m.name)}
-                    className="link moves-with"
-                    options={[
-                      { label: t.align.withAll, icon: 'together', pressed: !leader, onPick: () => alignWith(m.id, null) },
-                      ...doc.masks
-                        .filter((o) => o.own && o !== m)
-                        .map((o) => ({
-                          label: t.align.withMask(o.name), icon: 'link' as const, pressed: leader === o,
-                          onPick: () => alignWith(m.id, o.id)
-                        })),
-                      { label: t.align.alone, icon: 'alone', pressed: leader === m, onPick: () => alignAlone(m.id) }
-                    ]}
-                  >
-                    <span>{!leader ? t.align.withAll : leader === m ? t.align.alone : t.align.withMask(leader.name)}</span>
-                    <Icon name="more" />
-                  </Popover>
-                </li>
-              )
-            })}
           </ul>
+          <MaskList
+            look={(masks) =>
+              masks[0].id === alignMaskId && masks.length === 1 ? 'active' : masks.every((m) => leadOf(m) === alignMaskId) ? 'along' : ''
+            }
+            onPick={(m) => pick(leadOf(m))}
+            onPickGroup={(g) => {
+              const leads = new Set(membersOf(g.id, doc.masks).map(leadOf))
+              if (leads.size === 1) pick([...leads][0])
+              else toggleGroup(g.id)
+            }}
+          >
+            {(masks, group) => <MovesWith masks={masks} name={(group ?? masks[0]).name} />}
+          </MaskList>
           <p className="muted">{t.align.targetHint}</p>
         </section>
 
@@ -147,5 +135,33 @@ function AlignPanel(): React.JSX.Element {
         {t.align.next}
       </button>
     </aside>
+  )
+}
+
+/** Says what a mask, or all those of a group, move with, and changes it. */
+function MovesWith({ masks, name }: { masks: Mask[]; name: string }): React.JSX.Element {
+  const all = useStore((s) => s.doc.masks)
+  const ids = masks.map((m) => m.id)
+  const leads = [...new Set(masks.map((m) => leaderOf(m, all)))]
+  /** Undefined when they do not all move with the same. */
+  const lead = leads.length === 1 ? leads[0] : undefined
+  const alone = !!lead && ids.includes(lead.id)
+  return (
+    <Popover
+      label={t.align.movesWith(name)}
+      className="link moves-with"
+      options={[
+        { label: t.align.withAll, icon: 'together', pressed: lead === null, onPick: () => alignWith(ids, null) },
+        ...all
+          .filter((o) => o.own && !ids.includes(o.id))
+          .map((o) => ({
+            label: t.align.withMask(o.name), icon: 'link' as const, pressed: lead === o, onPick: () => alignWith(ids, o.id)
+          })),
+        { label: t.align.alone, icon: 'alone', pressed: alone, onPick: () => alignAlone(ids) }
+      ]}
+    >
+      <span>{lead === undefined ? t.align.various : !lead ? t.align.withAll : alone ? t.align.alone : t.align.withMask(lead.name)}</span>
+      <Icon name="more" />
+    </Popover>
   )
 }

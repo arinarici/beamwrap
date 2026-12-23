@@ -1,6 +1,6 @@
+import type { DistanceField } from '../../../shared/mask'
 import type { Relief } from '../../../shared/relief'
 import { currentScene, distanceField, dragPoint, set, useStore } from '../store'
-import type { DistanceField } from './gl'
 import type { Photo } from './photo'
 
 /** Keeps the projector window in step, sending pixels only when they change. */
@@ -24,8 +24,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     for (const m of state.doc.masks) {
       const field = distanceField(m.layers)
       next.set(m.id, field)
-      if (masks.get(m.id) !== field)
-        window.api.sendToOutput({ type: 'mask', id: m.id, width: field.width, height: field.height, distance: field.data })
+      if (masks.get(m.id) !== field) window.api.sendToOutput({ type: 'mask', id: m.id, field })
     }
     masks = next
     const pictures = new Map(Object.entries(state.doc.images))

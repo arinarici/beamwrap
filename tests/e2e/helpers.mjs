@@ -258,9 +258,9 @@ export const drawPhoto = (page) =>
   })
 
 /** A wall with one mask, open in the Content step, and what tests of that step need. */
-export async function contentStage(s) {
+export async function contentStage(s, draw = drawPhoto) {
   const page = await s.launch(OFFLINE)
-  await s.dialogs(s.write('Guitar.png', await drawPhoto(page)))
+  await s.dialogs(s.write('Guitar.png', await draw(page)))
   await page.getByRole('button', { name: 'Choose photo…' }).click()
   await page.locator('.mask-surface').waitFor()
   await page.getByRole('button', { name: 'Shape' }).click()

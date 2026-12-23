@@ -1,7 +1,8 @@
+import { distanceAt } from '../../../shared/mask'
+import type { DistanceField } from '../../../shared/mask'
 import type { Relief } from '../../../shared/relief'
 import type { Size } from '../../../shared/surface'
 import type { DepthReply, DepthRequest } from './depth.worker'
-import type { DistanceField } from './gl'
 import type { Photo } from './photo'
 
 /** The model sees the picture in patches of this many pixels. */
@@ -34,16 +35,17 @@ function ask(m: Omit<DepthRequest, 'id'>): Promise<Float32Array> {
 }
 
 /** The part of the photo to look at: the mask with some room around it. Null for an empty mask. */
-function lookAt(field: DistanceField, grow: number): ({ x: number; y: number } & Size) | null {
-  let left = field.width, top = field.height, right = -1, bottom = -1
-  for (let y = 0; y < field.height; y++)
-    for (let x = 0; x < field.width; x++)
-      if (field.data[y * field.width + x] <= grow) {
-        left = Math.min(left, x)
-        right = Math.max(right, x)
-        top = Math.min(top, y)
-        bottom = y
-      }
+function lookAt(field: DistanceField, grow: number, photo: Size): ({ x: number; y: number } & Size) | null {
+  let left = photo.width, top = photo.height, right = -1, bottom = -1
+  for (let i = 0; i < field.data.length; i++) {
+    if (field.data[i] > grow) continue
+    const x = field.x + (i % field.width)
+    const y = field.y + Math.floor(i / field.width)
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = y
+  }
   if (right < 0) return null
   const room = Math.max(right - left, bottom - top) * MARGIN + PATCH
   const x = Math.max(0, Math.floor(left - room))
@@ -51,8 +53,8 @@ function lookAt(field: DistanceField, grow: number): ({ x: number; y: number } &
   return {
     x,
     y,
-    width: Math.min(field.width, Math.ceil(right + 1 + room)) - x,
-    height: Math.min(field.height, Math.ceil(bottom + 1 + room)) - y
+    width: Math.min(photo.width, Math.ceil(right + 1 + room)) - x,
+    height: Math.min(photo.height, Math.ceil(bottom + 1 + room)) - y
   }
 }
 
@@ -73,7 +75,7 @@ function withoutEdge(covered: Uint8Array, width: number, height: number): Uint8A
  * own, because in the whole photo a guitar is too small for its details.
  */
 export async function readRelief(photo: Photo, field: DistanceField, grow: number): Promise<Relief | null> {
-  const part = lookAt(field, grow)
+  const part = lookAt(field, grow, photo)
   if (!part) return null
   const scale = LONG_SIDE / Math.max(part.width, part.height)
   const patches = (side: number): number => Math.max(Math.round((side * scale) / PATCH), 4) * PATCH
@@ -87,7 +89,7 @@ export async function readRelief(photo: Photo, field: DistanceField, grow: numbe
     for (let x = 0; x < width; x++) {
       const px = Math.floor(part.x + ((x + 0.5) * part.width) / width)
       const py = Math.floor(part.y + ((y + 0.5) * part.height) / height)
-      covered[y * width + x] = field.data[py * field.width + px] <= grow ? 1 : 0
+      covered[y * width + x] = distanceAt(field, px, py) <= grow ? 1 : 0
     }
   const inner = withoutEdge(covered, width, height)
   // Something as thin as a string is all edge.

@@ -8,12 +8,13 @@ import { Icon } from './components/Icon'
 import { MaskStep } from './components/MaskStep'
 import { PhotoStep } from './components/PhotoStep'
 import { connectAutosave } from './lib/autosave'
+import { holdsSvg, takeOutlines, takeSvgFile } from './lib/outlines'
 import { decodePhoto } from './lib/photo'
 import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectReliefs } from './lib/reliefs'
 import { connectOutput } from './lib/sync'
-import { goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
+import { currentOwner, goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
 import { t } from './strings'
 
@@ -105,13 +106,17 @@ function handleKey(key: string, shift: boolean): boolean {
   return true
 }
 
+const report = (tookOutlines: boolean): void => {
+  if (!tookOutlines) set({ error: t.errors.svg })
+}
+
 export function App(): React.JSX.Element {
-  const { step, doc, savedDoc, fileName, history, mode, error, draft } = useStore()
+  const { step, doc, savedDoc, fileName, history, mode, error, notice, draft } = useStore()
   const [ready, setReady] = useState(false)
-  const [drop, setDrop] = useState<{ together: boolean; many: boolean } | null>(null)
+  const [drop, setDrop] = useState<{ together: boolean; many: boolean; outlines: boolean } | null>(null)
   const dropTimer = useRef(0)
-  const activeMask = useStore((s) => s.doc.masks.find((m) => m.id === s.activeMaskId) ?? s.doc.masks[0])
-  const addsContent = step === 'content' && !!activeMask
+  const owner = useStore(currentOwner)
+  const addsContent = step === 'content' && !!owner
   const choose = useCallback(() => void takePhoto(() => window.api.choosePhoto()), [])
 
   useEffect(() => {
@@ -146,6 +151,16 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // An SVG copied from a chat or a drawing program can be pasted straight into the photo.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => {
+      const text = e.clipboardData?.getData('text') ?? ''
+      if (!isTyping(e.target) && get().doc.photo && holdsSvg(text)) report(takeOutlines(text, null))
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
   // Buttons take Space on key up, so cancel that too while Space means Align/Show.
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent): void => {
@@ -161,8 +176,10 @@ export function App(): React.JSX.Element {
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
-        const next = { together: e.clientX > window.innerWidth / 2, many: e.dataTransfer.items.length > 1 }
-        setDrop((old) => (old?.together === next.together && old.many === next.many ? old : next))
+        const { items } = e.dataTransfer
+        const outlines = !!doc.photo && items[0]?.type === 'image/svg+xml'
+        const next = { together: e.clientX > window.innerWidth / 2, many: items.length > 1, outlines }
+        setDrop((old) => (old && old.together === next.together && old.many === next.many && old.outlines === outlines ? old : next))
         // Drags that leave the window or are cancelled do not say so. They just go quiet.
         clearTimeout(dropTimer.current)
         dropTimer.current = window.setTimeout(() => setDrop(null), 600)
@@ -173,9 +190,11 @@ export function App(): React.JSX.Element {
         setDrop(null)
         const files = [...e.dataTransfer.files]
         if (!files.length) return
+        const svg = doc.photo && files.find((f) => /\.svg$/i.test(f.name))
+        if (svg) return void takeSvgFile(svg).then(report)
         // Here a dropped picture is something to project, not a new wall.
         if (addsContent) {
-          const choice = files.length > 1 || activeMask.items.length > 0
+          const choice = files.length > 1 || owner.items.length > 0
           void dropContent(files, choice && e.clientX > window.innerWidth / 2)
         } else void takePhoto(() => window.api.readPhoto(files[0]))
       }}
@@ -224,7 +243,9 @@ export function App(): React.JSX.Element {
       <OutputBar mode={mode} showMode={step === 'align' || step === 'content'} />
       {drop && (
         <div className="drop-overlay">
-          {addsContent && (drop.many || activeMask.items.length > 0) ? (
+          {drop.outlines ? (
+            <div className="over">{t.svg.drop}</div>
+          ) : addsContent && (drop.many || owner.items.length > 0) ? (
             <>
               <div className={drop.together ? '' : 'over'}>{drop.many ? t.content.dropInTurn : t.content.dropNext}</div>
               <div className={drop.together ? 'over' : ''}>{drop.many ? t.content.dropTogether : t.content.dropOnTop}</div>
@@ -232,6 +253,12 @@ export function App(): React.JSX.Element {
           ) : (
             <div className="over">{addsContent ? t.content.drop : t.photo.title}</div>
           )}
+        </div>
+      )}
+      {notice && !error && (
+        <div className="toast calm" role="status">
+          {notice}
+          <button onClick={() => set({ notice: null })}>{t.dismiss}</button>
         </div>
       )}
       {error && (

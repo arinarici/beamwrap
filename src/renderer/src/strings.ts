@@ -75,6 +75,63 @@ const en = {
     zoomFit: 'Fit',
     next: 'Next: align it'
   },
+  group: {
+    name: (n: number): string => `Group ${n}`,
+    make: 'Group masks…',
+    choose: 'Click the masks that belong together, here or in the photo.',
+    confirm: (n: number): string => (n < 2 ? 'Choose two or more' : `Group these ${n}`),
+    change: 'Choose its masks…',
+    cancel: 'Cancel',
+    ungroup: 'Ungroup',
+    rename: 'Group name',
+    open: (name: string): string => `Show the masks in ${name}`,
+    close: (name: string): string => `Fold ${name}`,
+    hide: 'Hide all of these masks',
+    show: 'Show all of these masks',
+    remove: 'Delete all of these masks'
+  },
+  svg: {
+    button: 'Outlines from an AI…',
+    title: 'Let an AI draw the outlines',
+    intro:
+      'For many objects at once, such as the books on a shelf. Use any AI that can look at pictures. Your photo goes only where you paste it.',
+    givePhoto: 'Give the AI your photo',
+    ruler: 'It has a ruler of pixel numbers on it, which helps the AI to aim.',
+    copyPhoto: 'Copy photo',
+    savePhoto: 'Save photo…',
+    giveRequest: 'Tell it what to outline',
+    what: 'What to outline',
+    whatExample: 'every book',
+    everything: 'every separate object',
+    copyRequest: 'Copy request',
+    copied: 'Copied ✓',
+    bringBack: 'Bring back its answer',
+    answer: 'Paste the answer here',
+    make: (n: number): string => (n === 1 ? 'Make 1 mask' : `Make ${n} masks`),
+    makeNone: 'Make masks',
+    noneYet: 'There are no outlines in this text. It has to contain an SVG.',
+    chooseFile: 'Choose SVG file…',
+    close: 'Close',
+    drop: 'Drop to make masks from these outlines',
+    /** What the AI is asked. */
+    request: (width: number, height: number, what: string): string =>
+      `The attached photo is ${width} by ${height} pixels. The thin lines and numbers on it are a ruler in photo pixels, not part of the scene.
+
+Outline ${what} in it. Answer with one SVG in a code block and nothing else.
+
+- Start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"> and use photo pixels as coordinates.
+- Draw one closed <polygon> for each object, or a <path> where its edge is curved. Follow the edge you can see closely, and leave out anything that stands in front of it.
+- Go through the photo part by part and look closely where objects are small. Do not skip any.
+- Outlines must not overlap.
+- Give each one an id that names the object, such as id="Red book".
+- Put objects that belong together, such as those on one shelf, in a <g> with an id of its own.
+- No background, no text, no embedded picture.`,
+    added: (masks: number, groups: number): string =>
+      `Made ${masks === 1 ? '1 mask' : `${masks} masks`}${groups ? ` in ${groups === 1 ? '1 group' : `${groups} groups`}` : ''}.`,
+    guide: (mask: string): string => `${mask} only lined things up, so it is hidden now.`,
+    stretched: (width: number, height: number): string =>
+      `The drawing has other proportions than your photo and was stretched. If the masks are off, ask for an SVG of ${width} by ${height}.`
+  },
   align: {
     projector: 'Projector',
     projectorHint: 'Drag points 1 to 4 to the same corners in real life.',
@@ -91,6 +148,7 @@ const en = {
     withAll: 'With everything',
     withMask: (mask: string): string => `With ${mask}`,
     alone: 'On its own',
+    various: 'Not all the same',
     targetHint: 'Outlined masks move together. An object at a different depth, like a box in front of the wall, has to be on its own.',
     reset: 'Start alignment over',
     nudge: 'Arrow keys move the selected point by 1 pixel. Hold Shift for 10.',
@@ -124,6 +182,20 @@ const en = {
     mergeParts: (name: string): string => `Merge back into ${name}`,
     play: 'Play all',
     seconds: (n: number): string => `${n} s`,
+    mix: 'A different effect on each',
+    mixed: 'Mixed effects',
+    shuffle: 'Shuffle again',
+    oneEffect: 'One effect for all',
+    spread: 'How it fills the group',
+    spreads: { each: 'In each mask', whole: 'One across all' },
+    toAll: (group: string): string => `Goes to every mask in ${group}.`,
+    differs: (n: number): string => (n === 1 ? '1 mask shows something of its own.' : `${n} masks show something of their own.`),
+    sameForAll: 'Show this on all of them',
+    likeGroup: (group: string): string => `This mask shows the same as the rest of ${group}.`,
+    changeGroup: (group: string): string => `Change ${group}`,
+    ownContent: 'Give it something of its own',
+    startFrom: (group: string): string => `Start with what ${group} shows`,
+    backToGroup: (group: string): string => `Show the same as ${group}`,
     pickHint: 'Click something in the picture, or in the list under it, to change it.',
     speed: 'Speed',
     intensity: 'Intensity',
@@ -194,7 +266,9 @@ const en = {
     image: 'That file could not be opened. Try a JPG, PNG or HEIC image, or an MP4 or MOV video.',
     video: 'That video could not be played. Try an MP4 or MOV made with H.264.',
     project: 'That file is not a project this version can open.',
-    save: 'The project could not be saved. Try another folder.',
+    save: 'The file could not be saved. Try another folder.',
+    svg: 'There are no outlines in that SVG. It needs shapes, such as a path, polygon or rectangle.',
+    copy: 'That could not be copied. Click the window and try again.',
     segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.',
     depth: 'The shape of this object could not be read. Restart the app to try again.'
   },

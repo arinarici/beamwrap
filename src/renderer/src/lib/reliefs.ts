@@ -1,4 +1,5 @@
 import { usesRelief } from '../../../shared/content'
+import { shownItems } from '../../../shared/group'
 import type { MaskLayers } from '../../../shared/mask'
 import type { Relief } from '../../../shared/relief'
 import { distanceField, set, useStore } from '../store'
@@ -32,7 +33,7 @@ export function connectReliefs(): () => void {
     if (running || stopped || !photo || models.depth.state !== 'ready') return
     const kept = [...reliefs].filter(([id]) => sources.get(id)?.photo === photo)
     if (kept.length < reliefs.size) set({ reliefs: new Map(kept) })
-    const mask = doc.masks.find((m) => m.items.some((i) => usesRelief(i.content)) && !isCurrent(m, photo))
+    const mask = doc.masks.find((m) => shownItems(m, doc).some((i) => usesRelief(i.content)) && !isCurrent(m, photo))
     if (!mask) return
     running = true
     set({ reading: mask.id })

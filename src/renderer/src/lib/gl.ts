@@ -2,6 +2,7 @@ import { isSurfaceEffect, reliefOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
+import type { DistanceField } from '../../../shared/mask'
 import { direction, pictureBox, textBox } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { SINK, sampleRelief } from '../../../shared/relief'
@@ -10,10 +11,6 @@ import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
 import { VideoPool, drawText } from './media'
-
-export interface DistanceField extends Size {
-  data: Float32Array
-}
 
 /** Shows an item inside a mask. */
 export interface ContentDraw {
@@ -75,11 +72,12 @@ precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uMask;
+uniform vec4 uMaskBox;
 uniform bool uIsPhoto;
 uniform vec3 uColor;
 uniform float uOpacity, uGrow, uFeather, uOutline;
 void main() {
-  vec4 texel = texture(uMask, vUv);
+  vec4 texel = texture(uMask, (vUv - uMaskBox.xy) / uMaskBox.zw);
   if (uIsPhoto) {
     outColor = vec4(texel.rgb * uOpacity, uOpacity);
     return;
@@ -107,7 +105,7 @@ out vec4 outColor;
 uniform sampler2D uMask, uPicture, uShape;
 uniform mat3 uFrame;
 uniform vec3 uColor;
-uniform vec4 uBox, uShapeBox;
+uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
 uniform vec2 uTurn;
@@ -164,7 +162,7 @@ ${bends ? `  at += vec2(${SINK}) * shape.w * sqrt(uRelief * 0.5) / vec2(textureS
     vec2 side = min(uv, 1.0 - uv) * vec2(uAspect, 1.0);
     edge = min(side.x, side.y);
   } else {
-    float raw = texture(uMask, vUv).r;
+    float raw = texture(uMask, (vUv - uMaskBox.xy) / uMaskBox.zw).r;
     float soft = max(uFeather * 0.5, max(fwidth(raw), 1e-4) * 0.5);
     a = 1.0 - smoothstep(-soft, soft, raw - uGrow);
     edge = (uGrow - raw) * uPhotoToFrame;
@@ -239,7 +237,7 @@ export class SceneRenderer {
   private programs = new Map<string, Program>()
   private positions: WebGLBuffer
   private photo: { source: ImageBitmap; texture: WebGLTexture } | null = null
-  private masks = new Map<string, { source: Float32Array; texture: WebGLTexture }>()
+  private masks = new Map<string, { source: DistanceField; texture: WebGLTexture }>()
   private reliefs = new Map<string, { source: Relief; texture: WebGLTexture }>()
   private sample: { source: Relief; texture: WebGLTexture } | null = null
   private images = new Map<string, Picture & { source: ImageBitmap }>()
@@ -374,16 +372,22 @@ export class SceneRenderer {
   setMasks(fields: Map<string, DistanceField>): void {
     const { gl } = this
     for (const [id, old] of this.masks)
-      if (fields.get(id)?.data !== old.source) {
+      if (fields.get(id) !== old.source) {
         gl.deleteTexture(old.texture)
         this.masks.delete(id)
       }
-    for (const [id, field] of fields) {
+    for (const [id, source] of fields) {
       if (this.masks.has(id)) continue
       const texture = this.texture()
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, field.width, field.height, 0, gl.RED, gl.FLOAT, field.data)
-      this.masks.set(id, { source: field.data, texture })
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, source.width, source.height, 0, gl.RED, gl.FLOAT, source.data)
+      this.masks.set(id, { source, texture })
     }
+  }
+
+  /** Says which part of the photo the mask's texture covers. Beyond it the texture repeats its border, which is far outside. */
+  private maskBox(at: Program['at'], photo: Size, field?: DistanceField): void {
+    const { x, y, width, height } = field ?? { x: 0, y: 0, ...photo }
+    this.gl.uniform4f(at('uMaskBox'), x / photo.width, y / photo.height, width / photo.width, height / photo.height)
   }
 
   setReliefs(reliefs: Map<string, Relief>): void {
@@ -418,14 +422,14 @@ export class SceneRenderer {
     const usedTexts = new Set<string>()
     const usedItems = new Set<string>()
     const show = (item: ContentDraw, mix: Mix): void => {
-      const mask = this.masks.get(item.maskId)?.texture
+      const mask = this.masks.get(item.maskId)
       if (!mask) return
       this.place(item.surface, photo)
       const frame = item.frame.map((p) => ({ x: p.x / photo.width, y: p.y / photo.height })) as Quad
       const [a, b, c, d] = item.frame
       const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
       usedItems.add(item.itemId)
-      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, this.reliefs.get(item.maskId), now, usedTexts)
+      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { ...mask, photo, height }, this.reliefs.get(item.maskId), now, usedTexts)
     }
     for (const item of items) {
       if (item.kind === 'content') {
@@ -440,12 +444,14 @@ export class SceneRenderer {
         this.finishMix(mixed)
         continue
       }
-      const texture = item.kind === 'photo' ? this.photo?.texture : this.masks.get(item.id)?.texture
-      if (!texture) continue
+      const mask = item.kind === 'mask' ? this.masks.get(item.id) : undefined
+      const texture = (mask ?? this.photo)?.texture
+      if (!texture || (item.kind === 'mask' && !mask)) continue
       const { at } = this.use('guides')
       this.place(item.surface, photo)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, texture)
+      this.maskBox(at, photo, mask?.source)
       gl.uniform1i(at('uIsPhoto'), item.kind === 'photo' ? 1 : 0)
       gl.uniform1f(at('uOpacity'), item.kind === 'photo' ? item.opacity : item.fill)
       if (item.kind === 'mask') {
@@ -505,7 +511,8 @@ export class SceneRenderer {
   /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
   private content(
     item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough'>,
-    mix: Mix, frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null,
+    mix: Mix, frame: Mat3, aspect: number, 
+    mask: { source: DistanceField; texture: WebGLTexture; photo: Size; height: number } | null,
     relief: { source: Relief; texture: WebGLTexture } | undefined, now: number, usedTexts: Set<string>
   ): void {
     const { gl } = this
@@ -547,6 +554,7 @@ export class SceneRenderer {
     gl.uniformMatrix3fv(at('uFrame'), true, frame)
     gl.uniform1f(at('uAspect'), aspect)
     gl.uniform1f(at('uPhotoToFrame'), mask ? 1 / mask.height : 0)
+    if (mask) this.maskBox(at, mask.photo, mask.source)
     gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)
     gl.uniform1f(at('uGrow'), item.grow)
     gl.uniform1f(at('uFeather'), item.feather)

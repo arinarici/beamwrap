@@ -1,18 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { rectQuad } from '../../../shared/geometry'
 import type { Pt } from '../../../shared/geometry'
-import { ADD, ERASE, paintStroke } from '../../../shared/mask'
+import { membersOf } from '../../../shared/group'
+import { ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, paintStroke } from '../../../shared/mask'
 import type { Surface } from '../../../shared/surface'
 import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
 import type { Mask } from '../lib/project'
 import {
-  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, goTo, editLayers, patchMask, mergeMasks, removeMask, set,
-  setGuess, useStore, warmUp
+  addMask, chooseMasks, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, editLayers, finishChoice, goTo, mergeMasks,
+  patchGroup, patchMask, patchMasks, removeMasks, selectGroup, selectMask, set, setGuess, toggleChoice, ungroup, useStore, warmUp
 } from '../store'
 import type { Tool } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
+import { MaskList } from './MaskList'
+import { OutlinesDialog } from './OutlinesDialog'
 import { Popover } from './Popover'
 import { SceneCanvas } from './SceneCanvas'
 import { ShapeEditor } from './ShapeEditor'
@@ -23,16 +26,17 @@ const TOOLS: Tool[] = ['add', 'remove', 'brush', 'erase', 'shape']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
 
 export function MaskStep(): React.JSX.Element {
-  const { models, tool, busy, doc, activeMaskId, draft } = useStore()
+  const { models, tool, busy, doc, activeMaskId, choosing, draft } = useStore()
   const hasShape = doc.masks.some((m) => m.id === activeMaskId && m.shapes.length > 0)
   const model = models.segment
   const editing = tool === 'shape' && hasShape && !draft.length
-  const hint = editing ? t.toolHints.shapeEdit : t.toolHints[tool ?? 'none']
+  const hint = choosing ? t.group.choose : editing ? t.toolHints.shapeEdit : t.toolHints[tool ?? 'none']
   useEffect(warmUp, [model.state])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // The shape tool has its own use for Esc: it drops a half-drawn outline first.
-      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement) && useStore.getState().tool !== 'shape') set({ tool: null })
+      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement) && useStore.getState().tool !== 'shape')
+        set({ tool: null, choosing: null })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -47,7 +51,7 @@ export function MaskStep(): React.JSX.Element {
               className={`tool${tool === name ? ' active' : ''}`}
               aria-pressed={tool === name}
               disabled={(name === 'add' || name === 'remove') && model.state !== 'ready'}
-              onClick={() => set({ tool: name })}
+              onClick={() => set({ tool: name, choosing: null })}
             >
               <Icon name={name} />
               {t.tools[name]}
@@ -72,7 +76,7 @@ export function MaskStep(): React.JSX.Element {
 }
 
 function MaskCanvas(): React.JSX.Element {
-  const { doc, tool, brushSize, activeMaskId, pending, busy } = useStore()
+  const { doc, tool, brushSize, activeMaskId, activeGroupId, choosing, pointed, pending, busy } = useStore()
   const photo = doc.photo!
   const viewport = useRef<HTMLDivElement>(null)
   const surfaceEl = useRef<HTMLDivElement>(null)
@@ -99,8 +103,9 @@ function MaskCanvas(): React.JSX.Element {
   )
   const items: DrawItem[] = [{ kind: 'photo', surface: flat, opacity: 1 }]
   for (const m of doc.masks) {
-    if (!m.visible) continue
-    const on = m.id === activeMaskId
+    const isPointed = pointed.includes(m.id)
+    if (!m.visible && !isPointed) continue
+    const on = isPointed || (choosing ? choosing.ids.includes(m.id) : m.id === activeMaskId || (!!activeGroupId && m.group === activeGroupId))
     items.push({
       kind: 'mask', id: m.id, surface: flat, color: m.color, grow: m.grow, feather: m.feather,
       fill: on ? 0.45 : 0.18,
@@ -150,17 +155,14 @@ function MaskCanvas(): React.JSX.Element {
   }, [])
 
   const maskAt = (p: Pt): Mask | undefined =>
-    doc.masks.findLast((m) => {
-      const { data } = distanceField(m.layers)
-      const [x, y] = [Math.floor(p.x), Math.floor(p.y)]
-      return m.visible && x >= 0 && y >= 0 && x < photo.width && y < photo.height && data[y * photo.width + x] <= m.grow
-    })
+    doc.masks.findLast((m) => m.visible && distanceAt(distanceField(m.layers), Math.floor(p.x), Math.floor(p.y)) <= m.grow)
 
   const onPointerDown = (e: React.PointerEvent): void => {
     const p = toPhoto(e)
     if (!tool) {
       const hit = maskAt(p)
-      if (hit) set({ activeMaskId: hit.id })
+      if (hit && choosing) toggleChoice([hit.id])
+      else if (hit) selectMask(hit.id)
       return
     }
     if (tool === 'add' || tool === 'remove') {
@@ -206,7 +208,7 @@ function MaskCanvas(): React.JSX.Element {
           onPointerUp={finishStroke}
           onPointerCancel={() => setStroke(null)}
           onPointerLeave={() => setCursor(null)}
-          onDoubleClick={(e) => !tool && maskAt(toPhoto(e))?.shapes.length && set({ tool: 'shape' })}
+          onDoubleClick={(e) => !tool && !choosing && maskAt(toPhoto(e))?.shapes.length && set({ tool: 'shape' })}
           onContextMenu={(e) => e.preventDefault()}
         >
           <SceneCanvas
@@ -253,8 +255,10 @@ function MaskCanvas(): React.JSX.Element {
 }
 
 function MaskPanel(): React.JSX.Element {
-  const { doc, activeMaskId, tool, brushSize, picked } = useStore()
+  const { doc, activeMaskId, activeGroupId, choosing, tool, brushSize, picked } = useStore()
+  const [asking, setAsking] = useState(false)
   const active = doc.masks.find((m) => m.id === activeMaskId)
+  const group = doc.groups.find((g) => g.id === activeGroupId)
   const shape = tool === 'shape' ? active?.shapes.find((s) => s.id === picked?.shapeId) : undefined
   const point = shape && picked && picked.index !== null ? shape.points[picked.index] : undefined
   return (
@@ -262,37 +266,73 @@ function MaskPanel(): React.JSX.Element {
       <div className="panel-scroll">
         <h2>{t.mask.list}</h2>
         {!doc.masks.length && <p className="muted">{t.mask.empty}</p>}
-        <ul className="mask-list">
-          {doc.masks.map((m) => (
-            <li key={m.id} className={m.id === activeMaskId ? 'active' : ''}>
-              <button className="mask-name" onClick={() => set({ activeMaskId: m.id })}>
-                <i style={{ background: m.color }} />
-                {m.name}
-              </button>
-              <button
-                className="icon-button"
-                aria-label={m.visible ? t.mask.hide : t.mask.show}
-                title={m.visible ? t.mask.hide : t.mask.show}
-                onClick={() => patchMask(m.id, null, { visible: !m.visible })}
-              >
-                <Icon name={m.visible ? 'eye' : 'eyeOff'} />
-              </button>
-              <button className="icon-button" aria-label={t.mask.remove} title={t.mask.remove} onClick={() => removeMask(m.id)}>
-                <Icon name="trash" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button
-          className="wide"
-          onClick={() => {
-            addMask()
-            if (!tool) set({ tool: 'add' })
-          }}
+        <MaskList
+          look={(masks, g) => ((g ? g === group : masks[0] === active) ? 'active' : '')}
+          onPick={(m) => selectMask(m.id)}
+          onPickGroup={(g) => selectGroup(g.id)}
+          choosing={choosing?.ids}
         >
-          <Icon name="add" />
-          {t.mask.add}
-        </button>
+          {(masks, g) => {
+            const visible = masks.some((m) => m.visible)
+            const words = g ? t.group : t.mask
+            const ids = masks.map((m) => m.id)
+            return (
+              <>
+                <button
+                  className="icon-button"
+                  aria-label={visible ? words.hide : words.show}
+                  title={visible ? words.hide : words.show}
+                  onClick={() => patchMasks(ids, null, { visible: !visible })}
+                >
+                  <Icon name={visible ? 'eye' : 'eyeOff'} />
+                </button>
+                <button className="icon-button" aria-label={words.remove} title={words.remove} onClick={() => removeMasks(ids)}>
+                  <Icon name="trash" />
+                </button>
+              </>
+            )
+          }}
+        </MaskList>
+        {choosing ? (
+          <div className="stacked">
+            <button className="wide primary" disabled={choosing.ids.length < 2} onClick={finishChoice}>
+              {t.group.confirm(choosing.ids.length)}
+            </button>
+            <button className="wide quiet" onClick={() => set({ choosing: null })}>
+              {t.group.cancel}
+            </button>
+          </div>
+        ) : (
+          <div className="stacked">
+            <button
+              className="wide"
+              onClick={() => {
+                addMask()
+                if (!tool) set({ tool: 'add' })
+              }}
+            >
+              <Icon name="add" />
+              {t.mask.add}
+            </button>
+            <button
+              className="wide"
+              onClick={() => {
+                set({ tool: null })
+                setAsking(true)
+              }}
+            >
+              <Icon name="sparkle" />
+              {t.svg.button}
+            </button>
+            {doc.masks.length > 1 && (
+              <button className="wide" onClick={() => chooseMasks(null)}>
+                <Icon name="group" />
+                {t.group.make}
+              </button>
+            )}
+          </div>
+        )}
+        {asking && <OutlinesDialog onClose={() => setAsking(false)} />}
 
         {(tool === 'brush' || tool === 'erase') && (
           <section className="group">
@@ -331,7 +371,28 @@ function MaskPanel(): React.JSX.Element {
           </section>
         )}
 
-        {active && (
+        {group && !choosing && (
+          <section className="group">
+            <div className="field name-field">
+              <input
+                aria-label={t.group.rename}
+                value={group.name}
+                maxLength={40}
+                onChange={(e) => patchGroup(group.id, 'name', { name: e.target.value })}
+              />
+            </div>
+            <Edges masks={membersOf(group.id, doc.masks)} />
+            <button className="wide" onClick={() => chooseMasks(group.id)}>
+              <Icon name="group" />
+              {t.group.change}
+            </button>
+            <button className="wide quiet" onClick={() => ungroup(group.id)}>
+              {t.group.ungroup}
+            </button>
+          </section>
+        )}
+
+        {active && !choosing && (
           <section className="group">
             <div className="field name-field">
               <input
@@ -360,8 +421,7 @@ function MaskPanel(): React.JSX.Element {
                 </div>
               </div>
             )}
-            <Slider label={t.mask.grow} value={active.grow} min={-40} max={40} onChange={(v) => patchMask(active.id, 'grow', { grow: v })} />
-            <Slider label={t.mask.feather} value={active.feather} min={0} max={80} onChange={(v) => patchMask(active.id, 'feather', { feather: v })} />
+            <Edges masks={[active]} />
             {doc.masks.length > 1 && (
               <Popover
                 label={t.mask.mergeHint}
@@ -384,5 +444,17 @@ function MaskPanel(): React.JSX.Element {
         {t.mask.next}
       </button>
     </aside>
+  )
+}
+
+/** Moves or softens the edge of one mask, or of all those in a group. */
+function Edges({ masks }: { masks: Mask[] }): React.JSX.Element {
+  const ids = masks.map((m) => m.id)
+  const { grow, feather } = masks[0]
+  return (
+    <>
+      <Slider label={t.mask.grow} value={grow} min={-MAX_GROW} max={MAX_GROW} onChange={(v) => patchMasks(ids, 'grow', { grow: v })} />
+      <Slider label={t.mask.feather} value={feather} min={0} max={MAX_FEATHER} onChange={(v) => patchMasks(ids, 'feather', { feather: v })} />
+    </>
   )
 }

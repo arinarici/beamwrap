@@ -18,8 +18,11 @@ export const KEEP = 0
 export const ADD = 1
 export const ERASE = 2
 
+let blank = new Uint8Array(0)
+
+/** Layers never change in place, so all masks of a photo can start from the same blank one. */
 export function emptyLayers(width: number, height: number): MaskLayers {
-  const blank = new Uint8Array(width * height)
+  if (blank.length !== width * height) blank = new Uint8Array(width * height)
   return { width, height, auto: blank, shapes: blank, edits: blank }
 }
 
@@ -27,22 +30,49 @@ export function isFilled(m: MaskLayers, i: number): boolean {
   return m.edits[i] === KEEP ? (m.auto[i] | m.shapes[i]) !== 0 : m.edits[i] === ADD
 }
 
+/** The rows and columns a mask is in, without the last ones, and how many pixels it fills. */
+interface Extent {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  size: number
+}
+
+const extents = new WeakMap<MaskLayers, Extent>()
+
+function extentOf(m: MaskLayers): Extent {
+  let e = extents.get(m)
+  if (!e) {
+    e = { left: m.width, top: m.height, right: 0, bottom: 0, size: 0 }
+    for (let y = 0; y < m.height; y++)
+      for (let x = 0; x < m.width; x++) {
+        if (!isFilled(m, y * m.width + x)) continue
+        if (x < e.left) e.left = x
+        if (x >= e.right) e.right = x + 1
+        if (y < e.top) e.top = y
+        e.bottom = y + 1
+        e.size++
+      }
+    extents.set(m, e)
+  }
+  return e
+}
+
 /** The smallest of `others` that covers most of `mask`: the object it was drawn on. */
 export function drawnOn<M extends { layers: MaskLayers }>(mask: MaskLayers, others: M[]): M | null {
   let best: M | null = null
   let smallest = Infinity
+  const { left, top, right, bottom, size: own } = extentOf(mask)
   for (const other of others) {
-    let size = 0
-    let own = 0
+    const { size } = extentOf(other.layers)
+    // Too small to cover half of it, or no better than what was found.
+    if (size <= own / 2 || size >= smallest) continue
     let both = 0
-    for (let i = 0; i < mask.edits.length; i++) {
-      const on = isFilled(other.layers, i)
-      if (on) size++
-      if (!isFilled(mask, i)) continue
-      own++
-      if (on) both++
-    }
-    if (both > own / 2 && size < smallest) [best, smallest] = [other, size]
+    for (let y = top; y < bottom; y++)
+      for (let i = y * mask.width + left; i < y * mask.width + right; i++)
+        if (isFilled(mask, i) && isFilled(other.layers, i)) both++
+    if (both > own / 2) [best, smallest] = [other, size]
   }
   return best
 }
@@ -50,11 +80,12 @@ export function drawnOn<M extends { layers: MaskLayers }>(mask: MaskLayers, othe
 /** The tightest convex outline around the mask. Empty for an empty mask. */
 export function outline(m: MaskLayers): Pt[] {
   const ends: Pt[] = []
-  for (let y = 0; y < m.height; y++) {
-    let first = 0
-    while (first < m.width && !isFilled(m, y * m.width + first)) first++
-    if (first === m.width) continue
-    let last = m.width - 1
+  const { left, top, right, bottom } = extentOf(m)
+  for (let y = top; y < bottom; y++) {
+    let first = left
+    while (first < right && !isFilled(m, y * m.width + first)) first++
+    if (first === right) continue
+    let last = right - 1
     while (!isFilled(m, y * m.width + last)) last--
     for (const x of [first, last + 1]) ends.push({ x, y }, { x, y: y + 1 })
   }
@@ -194,40 +225,64 @@ function flipSmallPatches(mask: Uint8Array, width: number, height: number, value
   }
 }
 
-/**
- * Largest radius stored. Growing, feathering and outlines all read distances,
- * and none of them reaches further than this.
- */
+/** How far the edge sliders go, in photo pixels. */
+export const MAX_GROW = 40
+export const MAX_FEATHER = 80
+
+/** Nothing drawn reaches further from the mask than the sliders at their ends, and an outline. */
+const REACH = MAX_GROW + MAX_FEATHER / 2 + 16
 const FAR = 1e4
+
+/** Distances to a mask's edge, for the part of the photo that starts at `x`, `y`. Everything else is far outside. */
+export interface DistanceField {
+  x: number
+  y: number
+  width: number
+  height: number
+  data: Float32Array
+}
+
+/** Distance at a pixel of the photo: negative inside the mask, positive outside. */
+export function distanceAt({ x, y, width, height, data }: DistanceField, px: number, py: number): number {
+  const [u, v] = [px - x, py - y]
+  return u >= 0 && v >= 0 && u < width && v < height ? data[v * width + u] : FAR
+}
 
 /**
  * Signed distance to the mask edge in pixels: negative inside, positive
- * outside. Everything beyond the photo counts as outside.
+ * outside. Everything beyond the photo counts as outside. Covers the mask and
+ * what is around it, so that small masks stay small in memory.
  */
-export function signedDistance(m: MaskLayers): Float32Array {
-  const w = m.width + 2
-  const h = m.height + 2
+export function signedDistance(m: MaskLayers): DistanceField {
+  const e = extentOf(m)
+  if (!e.size) return { x: 0, y: 0, width: 1, height: 1, data: new Float32Array([FAR]) }
+  const x0 = Math.max(e.left - REACH, 0)
+  const y0 = Math.max(e.top - REACH, 0)
+  const width = Math.min(e.right + REACH, m.width) - x0
+  const height = Math.min(e.bottom + REACH, m.height) - y0
+  // One pixel more on every side, for what lies beyond the photo.
+  const w = width + 2
+  const h = height + 2
   const outside = new Float32Array(w * h)
   const inside = new Float32Array(w * h)
   const INF = 1e12
   outside.fill(INF)
-  for (let y = 0; y < m.height; y++)
-    for (let x = 0; x < m.width; x++)
-      if (isFilled(m, y * m.width + x)) {
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      if (isFilled(m, (y + y0) * m.width + x + x0)) {
         const i = (y + 1) * w + x + 1
         outside[i] = 0
         inside[i] = INF
       }
   squaredDistance(outside, w, h)
   squaredDistance(inside, w, h)
-  const out = new Float32Array(m.width * m.height)
-  for (let y = 0; y < m.height; y++)
-    for (let x = 0; x < m.width; x++) {
+  const data = new Float32Array(width * height)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
       const i = (y + 1) * w + x + 1
-      const d = outside[i] > 0 ? Math.sqrt(outside[i]) - 0.5 : 0.5 - Math.sqrt(inside[i])
-      out[y * m.width + x] = Math.min(Math.max(d, -FAR), FAR)
+      data[y * width + x] = outside[i] > 0 ? Math.sqrt(outside[i]) - 0.5 : 0.5 - Math.sqrt(inside[i])
     }
-  return out
+  return { x: x0, y: y0, width, height, data }
 }
 
 /** Exact Euclidean distance transform (Felzenszwalb & Huttenlocher), in place. */

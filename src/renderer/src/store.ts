@@ -1,12 +1,14 @@
 import { create } from 'zustand'
 import { leaderOf, relink, surfaceOf } from '../../shared/align'
-import { MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, raiseLayer } from '../../shared/content'
+import { COLORS, MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, raiseLayer } from '../../shared/content'
 import type { Content, Item, Place } from '../../shared/content'
+import { inGroup, membersOf, ownCopy, shownGroup, shownItems, tidyGroups } from '../../shared/group'
+import type { Group } from '../../shared/group'
 import { cellQuads } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { ADD, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { ADD, ERASE, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
 import { CENTRED, withTurn } from '../../shared/place'
@@ -15,8 +17,8 @@ import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
+import type { SvgDrawing } from '../../shared/svg'
 import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene } from '../../shared/types'
-import type { DistanceField } from './lib/gl'
 import type { Photo } from './lib/photo'
 import { EMPTY_DOC } from './lib/project'
 import type { Doc, Mask } from './lib/project'
@@ -41,6 +43,14 @@ interface State {
   /** Shape being edited, and its picked point if there is one. */
   picked: { shapeId: string; index: number | null } | null
   activeMaskId: string | null
+  /** Set while a whole group is selected instead of one mask. */
+  activeGroupId: string | null
+  /** Groups whose masks are listed. */
+  openGroups: string[]
+  /** Choosing masks for a group: a new one, or the one that is changed. */
+  choosing: { groupId: string | null; ids: string[] } | null
+  /** Masks under the pointer in a list, to show where they are. */
+  pointed: string[]
   /** In Align: edit the active mask's own alignment instead of the shared one. */
   alignMaskId: string | null
   selected: PointId | null
@@ -61,6 +71,8 @@ interface State {
   /** Clicks the AI is still working on. */
   pending: { maskId: string; clicks: Click[] } | null
   error: string | null
+  /** Something worth knowing that is no error. */
+  notice: string | null
 }
 
 export const useStore = create<State>()(() => ({
@@ -74,6 +86,10 @@ export const useStore = create<State>()(() => ({
   draft: [],
   picked: null,
   activeMaskId: null,
+  activeGroupId: null,
+  openGroups: [],
+  choosing: null,
+  pointed: [],
   alignMaskId: null,
   selected: null,
   mode: 'align',
@@ -87,13 +103,12 @@ export const useStore = create<State>()(() => ({
   reading: null,
   busy: null,
   pending: null,
-  error: null
+  error: null,
+  notice: null
 }))
 
 const get = useStore.getState
 export const set = useStore.setState
-
-const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
 
 /** A color no mask has yet, or else the one used least. */
 function freeColor(used: string[]): string {
@@ -113,10 +128,13 @@ function cached<T>(compute: (m: MaskLayers) => T): (m: MaskLayers) => T {
 
 const maskOutline = cached(outline)
 
+const ownCorners = cached((m) => maskCorners([maskOutline(m)]))
+
 /** Runs on every step of a drag, while the masks rarely change: remember recent answers. */
 const recentCorners: { outlines: Pt[][]; corners: Quad | null }[] = []
 
 function cornersOf(masks: Mask[]): Quad | null {
+  if (masks.length === 1) return ownCorners(masks[0].layers)
   const outlines = masks.map((m) => maskOutline(m.layers))
   const known = recentCorners.find(
     (r) => r.outlines.length === outlines.length && r.outlines.every((o, i) => o === outlines[i])
@@ -128,9 +146,7 @@ function cornersOf(masks: Mask[]): Quad | null {
   return corners
 }
 
-export const distanceField = cached(
-  (m): DistanceField => ({ width: m.width, height: m.height, data: signedDistance(m) })
-)
+export const distanceField = cached(signedDistance)
 
 // ---- Document changes ----
 
@@ -181,7 +197,7 @@ export function change(key: string | null, edit: (doc: Doc) => Doc): void {
   const merge = key !== null && key === lastKey && (key.startsWith('drag') || now - lastChange < 1000)
   lastKey = key
   lastChange = now
-  const linked = { ...edited, masks: link(doc.masks, edited.masks) }
+  const linked = tidyGroups({ ...edited, masks: link(doc.masks, edited.masks) })
   set({ doc: refit(linked, output.size), history: merge ? history : record(history, doc) })
 }
 
@@ -200,16 +216,20 @@ export function patchMask(id: string, key: string | null, patch: Partial<Mask>):
 function afterJump(history: History<Doc>, doc: Doc): void {
   lastKey = null
   cancelSegment()
-  const { activeMaskId, alignMaskId, step, output } = get()
+  const { activeMaskId, activeGroupId, alignMaskId, itemId, step, output } = get()
   const has = (id: string | null): boolean => doc.masks.some((m) => m.id === id)
+  const group = doc.groups.find((g) => g.id === activeGroupId)
   set({
     history,
     doc: refit(doc, output.size),
-    activeMaskId: has(activeMaskId) ? activeMaskId : (doc.masks.at(-1)?.id ?? null),
+    activeMaskId: group ? null : has(activeMaskId) ? activeMaskId : (doc.masks.at(-1)?.id ?? null),
+    activeGroupId: group?.id ?? null,
+    choosing: null,
+    notice: null,
     alignMaskId: doc.masks.find((m) => m.id === alignMaskId)?.own ? alignMaskId : null,
     selected: null,
     picked: null,
-    itemId: doc.masks.some((m) => m.items.some((i) => i.id === get().itemId)) ? get().itemId : null,
+    itemId: ownerOf(itemId, doc) ? itemId : null,
     adding: null,
     step: doc.photo ? step : 'photo'
   })
@@ -232,7 +252,12 @@ export function loadDoc(doc: Doc, fileName: string | null, saved: boolean): void
     savedDoc: saved ? fitted : EMPTY_DOC,
     history: emptyHistory(),
     fileName,
-    activeMaskId: doc.masks[0]?.id ?? null,
+    activeMaskId: firstMask(doc)?.id ?? null,
+    activeGroupId: null,
+    openGroups: [],
+    choosing: null,
+    pointed: [],
+    notice: null,
     alignMaskId: null,
     selected: null,
     picked: null,
@@ -241,33 +266,58 @@ export function loadDoc(doc: Doc, fileName: string | null, saved: boolean): void
     mode: 'align'
   })
   if (!doc.photo) goTo('photo')
-  else if (doc.masks.some((m) => m.items.length)) goTo('content')
+  else if ([...doc.masks, ...doc.groups].some((m) => m.items.length)) goTo('content')
   else goTo(doc.masks.length && doc.shared?.touched ? 'align' : 'mask')
 }
 
 export function setPhoto(photo: Photo): void {
   cancelSegment()
   change(null, () => ({ ...EMPTY_DOC, photo }))
-  set({ step: 'mask', tool: 'add', activeMaskId: null, alignMaskId: null, selected: null })
+  set({ step: 'mask', tool: 'add', activeMaskId: null, activeGroupId: null, alignMaskId: null, selected: null, choosing: null })
 }
 
 export function setOutput(output: OutputStatus): void {
   set({ output, doc: refit(get().doc, output.size) })
 }
 
+// ---- Selecting ----
+
+/** The first mask that shows. */
+const firstMask = (doc: Doc): Mask | undefined => doc.masks.find((m) => m.visible) ?? doc.masks[0]
+
+/** Selects a mask, and makes sure it can be seen in the list. */
+export function selectMask(id: string | null): void {
+  const group = get().doc.masks.find((m) => m.id === id)?.group
+  const { openGroups } = get()
+  set({
+    activeMaskId: id,
+    activeGroupId: null,
+    openGroups: group && !openGroups.includes(group) ? [...openGroups, group] : openGroups
+  })
+}
+
+export function selectGroup(id: string): void {
+  set({ activeMaskId: null, activeGroupId: id })
+}
+
+export function toggleGroup(id: string): void {
+  const { openGroups } = get()
+  set({ openGroups: openGroups.includes(id) ? openGroups.filter((g) => g !== id) : [...openGroups, id] })
+}
+
 // ---- Masks ----
 
-export function addMask(): string | null {
-  const { doc } = get()
-  if (!doc.photo) return null
-  const id = crypto.randomUUID()
-  const names = new Set(doc.masks.map((m) => m.name))
+function freeName(name: (n: number) => string, used: { name: string }[]): string {
   let n = 1
-  while (names.has(t.mask.name(n))) n++
-  const mask: Mask = {
-    id,
-    name: t.mask.name(n),
-    color: freeColor(doc.masks.map((m) => m.color)),
+  while (used.some((u) => u.name === name(n))) n++
+  return name(n)
+}
+
+function newMask(photo: Size, name: string, color: string): Mask {
+  return {
+    id: crypto.randomUUID(),
+    name,
+    color,
     visible: true,
     grow: 0,
     feather: 0,
@@ -276,21 +326,151 @@ export function addMask(): string | null {
     shapes: [],
     own: null,
     follows: null,
+    group: null,
     items: [],
     part: null,
-    layers: emptyLayers(doc.photo.width, doc.photo.height)
+    layers: emptyLayers(photo.width, photo.height)
   }
-  change(null, (d) => ({ ...d, masks: [...d.masks, mask] }))
-  set({ activeMaskId: id })
-  return id
 }
 
-export function removeMask(id: string): void {
+export function addMask(): string | null {
+  const { photo, masks } = get().doc
+  if (!photo) return null
+  const mask = newMask(photo, freeName(t.mask.name, masks), freeColor(masks.map((m) => m.color)))
+  change(null, (d) => ({ ...d, masks: [...d.masks, mask] }))
+  selectMask(mask.id)
+  return mask.id
+}
+
+export function removeMasks(ids: string[]): void {
   cancelSegment()
-  change(null, (d) => ({ ...d, masks: d.masks.filter((m) => m.id !== id) }))
-  const { activeMaskId, alignMaskId, doc } = get()
-  if (activeMaskId === id) set({ activeMaskId: doc.masks.at(-1)?.id ?? null })
-  if (alignMaskId === id) set({ alignMaskId: null, selected: null })
+  change(null, (d) => ({ ...d, masks: d.masks.filter((m) => !ids.includes(m.id)) }))
+  const { activeMaskId, activeGroupId, alignMaskId, doc } = get()
+  const lost = activeGroupId ? !doc.groups.some((g) => g.id === activeGroupId) : ids.includes(activeMaskId ?? '')
+  if (lost) selectMask(doc.masks.at(-1)?.id ?? null)
+  if (ids.includes(alignMaskId ?? '')) set({ alignMaskId: null, selected: null })
+  set({ pointed: [] })
+}
+
+/** Changes several masks at once, such as those of a group. */
+export function patchMasks(ids: string[], key: string | null, patch: Partial<Mask>): void {
+  change(key && `${key}:${ids[0]}`, (d) => ({ ...d, masks: d.masks.map((m) => (ids.includes(m.id) ? { ...m, ...patch } : m)) }))
+}
+
+/**
+ * Makes a mask of every outline in a drawing, and a group of every group.
+ * They move with whatever they were drawn on. A mask that only served to line
+ * things up would now cover them with its color, so it is hidden.
+ */
+export function addOutlines(drawing: SvgDrawing, title: string | null): boolean {
+  const { photo, masks, groups } = get().doc
+  if (!photo) return false
+  const { width, height } = photo
+  const made = new Map<object, Group>()
+  const groupFor = (key: object, name: string | null): Group => {
+    if (!made.has(key)) {
+      const used = [...groups, ...made.values()]
+      made.set(key, { id: crypto.randomUUID(), name: name ?? freeName(t.group.name, used), items: [], whole: false })
+    }
+    return made.get(key)!
+  }
+  // A long list of single masks is hard to handle, so without any groups they form one.
+  const all = drawing.outlines.some((o) => o.group) || drawing.outlines.length < 2 ? null : { name: title }
+  const added: Mask[] = []
+  const drawnOver = new Map<Mask, number>()
+  for (const outline of drawing.outlines) {
+    const shape = (points: PenPoint[]): Shape => ({ id: crypto.randomUUID(), points })
+    const shapes = outline.points.map(shape)
+    const before = [...masks, ...added]
+    const mask = newMask(photo, outline.name ?? freeName(t.mask.name, before), freeColor(before.map((m) => m.color)))
+    const layers = { ...mask.layers, shapes: fillShapes(shapes, width, height) }
+    if (outline.holes.length) layers.edits = fillShapes(outline.holes.map(shape), width, height).map((v) => (v ? ERASE : KEEP))
+    // Drawn beyond the photo.
+    if (!maskOutline(layers).length) continue
+    const object = drawnOn(layers, masks)
+    if (object) drawnOver.set(object, (drawnOver.get(object) ?? 0) + 1)
+    const group = outline.group ?? all
+    added.push({
+      ...mask, shapes, layers,
+      group: group && groupFor(group, group.name).id,
+      follows: object && (leaderOf(object, masks)?.id ?? null)
+    })
+  }
+  if (!added.length) return false
+  const guides = masks.filter((m) => m.visible && !m.items.length && !m.group && (drawnOver.get(m) ?? 0) >= added.length / 2)
+  cancelSegment()
+  change(null, (d) => ({
+    ...d,
+    masks: [...d.masks.map((m) => (guides.includes(m) ? { ...m, visible: false } : m)), ...added],
+    groups: [...d.groups, ...made.values()]
+  }))
+  goTo('mask')
+  set({ tool: null, choosing: null })
+  const [first] = get().doc.groups.filter((g) => [...made.values()].some((n) => n.id === g.id))
+  if (first) selectGroup(first.id)
+  else selectMask(added[0].id)
+  set({
+    notice: [
+      t.svg.added(added.length, get().doc.groups.length - groups.length),
+      ...guides.map((m) => t.svg.guide(m.name)),
+      ...(drawing.fits ? [] : [t.svg.stretched(width, height)])
+    ].join(' ')
+  })
+  return true
+}
+
+// ---- Groups ----
+
+/** Starts choosing masks for a new group, or for one that exists. */
+export function chooseMasks(groupId: string | null): void {
+  const { doc, activeMaskId } = get()
+  const ids = groupId ? membersOf(groupId, doc.masks).map((m) => m.id) : activeMaskId ? [activeMaskId] : []
+  set({ choosing: { groupId, ids }, tool: null })
+}
+
+/** Adds masks to the choice, or takes them out when all of them were in it. */
+export function toggleChoice(ids: string[]): void {
+  const { choosing } = get()
+  if (!choosing) return
+  const all = ids.every((id) => choosing.ids.includes(id))
+  const rest = choosing.ids.filter((id) => !ids.includes(id))
+  set({ choosing: { ...choosing, ids: all ? rest : [...rest, ...ids] } })
+}
+
+export function finishChoice(): void {
+  const { choosing } = get()
+  set({ choosing: null })
+  if (!choosing || choosing.ids.length < 2) return
+  const id = choosing.groupId ?? crypto.randomUUID()
+  change(null, (d) => {
+    const groups = choosing.groupId ? d.groups : [...d.groups, { id, name: freeName(t.group.name, d.groups), items: [], whole: false }]
+    return inGroup({ ...d, groups }, id, choosing.ids)
+  })
+  selectGroup(id)
+}
+
+export function patchGroup(id: string, key: string | null, patch: Partial<Group>): void {
+  change(key && `${key}:${id}`, (d) => ({ ...d, groups: d.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)) }))
+}
+
+/** Its masks stay, and go on showing what they show. */
+export function ungroup(id: string): void {
+  const [first] = membersOf(id, get().doc.masks)
+  change(null, (d) => inGroup(d, id, []))
+  selectMask(first?.id ?? null)
+}
+
+/** Lets a mask show something else than its group, starting from what it shows now. */
+export function leaveContent(maskId: string): void {
+  change(null, (d) => editMask(maskId, (m) => ({ ...m, items: ownCopy(m, d) }))(d))
+  pickMask(maskId)
+}
+
+/** Back to showing what the group shows. */
+export function joinContent(maskIds: string[]): void {
+  change(null, (d) => ({ ...d, masks: d.masks.map((m) => (maskIds.includes(m.id) && m.items.length ? { ...m, items: [] } : m)) }))
+  const { activeMaskId } = get()
+  if (activeMaskId) pickMask(activeMaskId)
 }
 
 const isPlain = (m: Mask): boolean => !m.layers.auto.includes(1) && m.layers.edits.every((v) => v === KEEP)
@@ -548,55 +728,96 @@ export function setGrid(grid: GridSize): void {
 export function resetAlignment(): void {
   const { alignMaskId, doc, output } = get()
   const own = doc.masks.find((m) => m.id === alignMaskId && m.own)
-  if (own) change(null, (d) => (d.shared ? editMask(own.id, (m) => ({ ...m, own: ownFrom(d.shared!, m) }))(d) : d))
+  if (own) change(null, (d) => (d.shared ? editMask(own.id, (m) => ({ ...m, own: ownFrom(d.shared!, [m]) }))(d) : d))
   else change(null, (d) => (d.photo ? { ...d, shared: fittedSurface(d.photo, output.size) } : d))
   set({ selected: null })
 }
 
-/** The same position on the wall, with points around one mask only. */
-const ownFrom = (s: Surface, mask: Mask): Surface => ({
-  ...rebuild(s, cornersOf([mask]) ?? s.src, s.grid), touched: true, manual: false
+/** The same position on the wall, with points around these masks only. */
+const ownFrom = (s: Surface, masks: Mask[]): Surface => ({
+  ...rebuild(s, cornersOf(masks) ?? s.src, s.grid), touched: true, manual: false
 })
 
-/** Lets a mask move by itself. It starts where it already is. */
-export function alignAlone(id: string): void {
-  const mask = get().doc.masks.find((m) => m.id === id)
-  const surface = mask && surfaceOf(mask, get().doc)
-  if (surface && !mask.own) patchMask(id, null, { own: ownFrom(surface, mask), follows: null })
-  set({ alignMaskId: id, selected: null })
+/** Lets masks move by themselves, together. They start where the first of them already is. */
+export function alignAlone(ids: string[]): void {
+  const { doc } = get()
+  const masks = doc.masks.filter((m) => ids.includes(m.id))
+  const lead = masks.find((m) => m.own) ?? masks[0]
+  const surface = lead && surfaceOf(lead, doc)
+  if (!surface) return
+  if (masks.some((m) => leaderOf(m, doc.masks) !== lead)) {
+    const own = lead.own ?? ownFrom(surface, masks)
+    const align = (m: Mask): Mask => (m.id === lead.id ? { ...m, own, follows: null } : { ...m, own: null, follows: lead.id })
+    change(null, (d) => ({ ...d, masks: d.masks.map((m) => (ids.includes(m.id) ? align(m) : m)) }))
+  }
+  set({ alignMaskId: lead.id, selected: null })
 }
 
-/** Lets a mask move with another one that has its own alignment, or with everything. */
-export function alignWith(id: string, leader: string | null): void {
-  const mask = get().doc.masks.find((m) => m.id === id)
-  if (mask?.own || mask?.follows !== leader) patchMask(id, null, { own: null, follows: leader })
+/** Lets masks move with another one that has its own alignment, or with everything. */
+export function alignWith(ids: string[], leader: string | null): void {
+  const moves = (m: Mask): boolean => ids.includes(m.id) && m.id !== leader && (!!m.own || m.follows !== leader)
+  if (get().doc.masks.some(moves))
+    change(null, (d) => ({ ...d, masks: d.masks.map((m) => (moves(m) ? { ...m, own: null, follows: leader } : m)) }))
   set({ alignMaskId: leader, selected: null })
 }
 
 // ---- Content ----
 
+/** What content belongs to: a mask, or a group for all its masks. */
+export type Owner = Mask | Group
+
+export const isGroup = (o: Owner): o is Group => !('layers' in o)
+
+/** What content goes to now. */
+export function currentOwner({ doc, activeMaskId, activeGroupId }: Pick<State, 'doc' | 'activeMaskId' | 'activeGroupId'>): Owner | undefined {
+  return doc.groups.find((g) => g.id === activeGroupId) ?? doc.masks.find((m) => m.id === activeMaskId) ?? firstMask(doc)
+}
+
+const ownerOf = (itemId: string | null, doc = get().doc): Owner | undefined =>
+  [...doc.groups, ...doc.masks].find((o) => o.items.some((i) => i.id === itemId))
+
+function editItems(ownerId: string, edit: (items: Item[]) => Item[]): (doc: Doc) => Doc {
+  const apply = <O extends Owner>(o: O): O => (o.id === ownerId ? { ...o, items: edit(o.items) } : o)
+  return (doc) => ({ ...doc, masks: doc.masks.map(apply), groups: doc.groups.map(apply) })
+}
+
 const now = (): number => Date.now() / 1000
 
 /** Moves between steps. The projector follows: guides while aligning, the show while adding content. */
 export function goTo(step: Step): void {
-  set({ step, selected: null, adding: null, itemId: null })
-  if (step === 'align') set({ mode: 'align' })
+  set({ step, selected: null, adding: null, itemId: null, choosing: null, pointed: [], notice: null })
+  if (step === 'align') {
+    const { doc, alignMaskId } = get()
+    const first = firstMask(doc)
+    // Points that move nothing are no use to start with.
+    const unused = !!first && doc.masks.every((m) => leaderOf(m, doc.masks))
+    set({ mode: 'align', alignMaskId: alignMaskId ?? (unused ? leaderOf(first, doc.masks)!.id : null) })
+  }
   if (step !== 'content') return
-  const { doc, activeMaskId } = get()
   set({ mode: 'show', startedAt: now() })
-  const id = doc.masks.some((m) => m.id === activeMaskId) ? activeMaskId : (doc.masks[0]?.id ?? null)
-  if (id) pickMask(id)
+  const owner = currentOwner(get())
+  if (owner) pickOwner(owner.id)
 }
 
-/** A mask with a single item opens it straight away. */
-export function pickMask(id: string): void {
-  const items = get().doc.masks.find((m) => m.id === id)?.items ?? []
-  set({ activeMaskId: id, adding: null, itemId: items.length === 1 ? items[0].id : null })
+/** Selects a mask or group for its content. A single item opens straight away. */
+function pickOwner(id: string): void {
+  const { doc } = get()
+  const group = doc.groups.find((g) => g.id === id)
+  const { items } = group ?? doc.masks.find((m) => m.id === id) ?? { items: [] }
+  if (group) selectGroup(id)
+  else selectMask(id)
+  set({ adding: null, itemId: items.length === 1 ? items[0].id : null })
 }
+
+export const pickMask = pickOwner
+export const pickGroup = pickOwner
 
 export function pickItem(id: string): void {
-  const mask = get().doc.masks.find((m) => m.items.some((i) => i.id === id))
-  if (mask) set({ activeMaskId: mask.id, itemId: id, adding: null })
+  const owner = ownerOf(id)
+  if (!owner) return
+  if (isGroup(owner)) selectGroup(owner.id)
+  else selectMask(owner.id)
+  set({ itemId: id, adding: null })
 }
 
 /** Lets go of the item being edited and plays every mask from the start. */
@@ -613,22 +834,26 @@ interface AddOptions {
 
 /** Goes after the items of its layer, or in a new layer on top. */
 export function addItem(content: Content, options: AddOptions = {}): void {
-  const { activeMaskId, adding, doc } = get()
-  const mask = doc.masks.find((m) => m.id === activeMaskId)
-  if (!mask) return
-  const layers = mask.items.map((i) => i.layer)
+  const { adding } = get()
+  const owner = currentOwner(get())
+  if (!owner) return
+  const layers = owner.items.map((i) => i.layer)
   const wanted = options.layer ?? adding ?? Math.min(...layers, Infinity)
   const layer = !layers.length ? 0 : wanted === 'top' ? Math.max(...layers) + 1 : wanted
   const duration = Math.min(Math.max(Math.round(options.duration ?? 10), MIN_DURATION), MAX_DURATION)
   // On top of something else a picture starts small, so that what is below stays in view.
   const small = wanted === 'top' && layers.length > 0
   // After a picture that was given a place in a layout, the next one takes over that place.
-  const before = mask.items.filter((i) => i.layer === layer).map((i) => i.content).filter(isPicture).at(-1)
+  const before = owner.items.filter((i) => i.layer === layer).map((i) => i.content).filter(isPicture).at(-1)
   const place = small ? { ...CENTRED, zoom: 0.5 } : before?.fit === 'fit' ? before.place : undefined
   const placed: Content = isPicture(content) && !content.place && place ? { ...content, fit: 'fit', place } : content
   const item: Item = { id: crypto.randomUUID(), content: placed, duration, transition: 'fade', layer }
   change(null, (d) => {
-    const next = editMask(mask.id, (m) => ({ ...m, visible: true, items: [...m.items, item] }))(d)
+    const added = editItems(owner.id, (items) => [...items, item])(d)
+    // The first thing given to a group goes to all its masks, whatever they showed before.
+    const seen = (m: Mask): Mask =>
+      m.id === owner.id ? { ...m, visible: true } : m.group === owner.id && !layers.length ? { ...m, visible: true, items: [] } : m
+    const next = { ...added, masks: added.masks.map(seen) }
     const { image } = options
     return image && content.kind === 'image' ? { ...next, images: { ...next.images, [content.imageId]: image } } : next
   })
@@ -637,44 +862,36 @@ export function addItem(content: Content, options: AddOptions = {}): void {
 }
 
 export function patchItem(id: string, key: string | null, patch: Partial<Item>): void {
-  change(key && `${key}:${id}`, (d) => ({
-    ...d,
-    masks: d.masks.map((m) =>
-      m.items.some((i) => i.id === id)
-        ? { ...m, items: m.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }
-        : m
-    )
-  }))
+  const owner = ownerOf(id)
+  if (owner) change(key && `${key}:${id}`, editItems(owner.id, (items) => items.map((i) => (i.id === id ? { ...i, ...patch } : i))))
 }
 
 export function replaceImage(itemId: string, content: Extract<Content, { kind: 'image' }>, image: Photo): void {
-  change(null, (d) => ({
-    ...d,
-    images: { ...d.images, [content.imageId]: image },
-    masks: d.masks.map((m) => ({ ...m, items: m.items.map((i) => (i.id === itemId ? { ...i, content } : i)) }))
-  }))
+  const owner = ownerOf(itemId)
+  if (!owner) return
+  const put = editItems(owner.id, (items) => items.map((i) => (i.id === itemId ? { ...i, content } : i)))
+  change(null, (d) => ({ ...put(d), images: { ...d.images, [content.imageId]: image } }))
 }
 
 export function removeItem(id: string): void {
-  change(null, (d) => ({ ...d, masks: d.masks.map((m) => ({ ...m, items: m.items.filter((i) => i.id !== id) })) }))
-  if (get().activeMaskId) pickMask(get().activeMaskId!)
+  const owner = ownerOf(id)
+  if (!owner) return
+  change(null, editItems(owner.id, (items) => items.filter((i) => i.id !== id)))
+  pickOwner(owner.id)
 }
 
-const maskOf = (itemId: string): Mask | undefined => get().doc.masks.find((m) => m.items.some((i) => i.id === itemId))
-
-export const findItem = (id: string | null): Item | undefined =>
-  get().doc.masks.flatMap((m) => m.items).find((i) => i.id === id)
+export const findItem = (id: string | null): Item | undefined => ownerOf(id)?.items.find((i) => i.id === id)
 
 /** Called again and again during a drag, which counts as one change until `endDrag`. */
 export function moveItem(id: string, layer: number, index: number): void {
-  const mask = maskOf(id)
-  if (!mask) return
-  const items = moveItemTo(mask.items, id, layer, index)
-  if (items !== mask.items) patchMask(mask.id, 'drag-item', { items })
+  const owner = ownerOf(id)
+  if (!owner) return
+  const items = moveItemTo(owner.items, id, layer, index)
+  if (items !== owner.items) change(`drag-item:${owner.id}`, editItems(owner.id, () => items))
 }
 
-export function raiseRow(maskId: string, layer: number): void {
-  change(null, editMask(maskId, (m) => ({ ...m, items: raiseLayer(m.items, layer) })))
+export function raiseRow(ownerId: string, layer: number): void {
+  change(null, editItems(ownerId, (items) => raiseLayer(items, layer)))
 }
 
 export function placePicture(id: string, key: string | null, place: Place): void {
@@ -758,7 +975,8 @@ export function currentScene(s: State): Scene {
     photo: s.doc.photo && { width: s.doc.photo.width, height: s.doc.photo.height },
     masks: s.doc.masks.map((m) => {
       const { layers: _layers, ...info } = m
-      return { ...info, frame: cornersOf([m]) }
+      const across = shownGroup(m, s.doc.groups)?.whole ? membersOf(m.group!, s.doc.masks) : [m]
+      return { ...info, items: shownItems(m, s.doc), frame: cornersOf(across) }
     }),
     shared: s.doc.shared,
     mode: s.mode,

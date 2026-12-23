@@ -247,6 +247,7 @@ function registerIpc(): void {
   ipcMain.handle('model:download', (_e, name: ModelName) =>
     downloadModel(name, (status) => control?.webContents.send('model:status', { name, status }))
   )
+  ipcMain.handle('picture:save', (_e, name: string, data: Uint8Array) => files.savePicture(parent(), name, data))
   ipcMain.handle('project:open', () => files.openProject(parent()))
   ipcMain.handle('project:save', (_e, text: string, saveAs: boolean) => files.saveProject(parent(), text, saveAs))
   ipcMain.handle('project:forget', () => files.forgetProjectPath())

@@ -2,7 +2,7 @@ import type { Place } from '../../../shared/content'
 import { isPicture } from '../../../shared/content'
 import { sideBySide } from '../../../shared/place'
 import type { ChosenVideo, LoadedPhoto } from '../../../shared/types'
-import { addItem, findItem, patchItem, replaceImage, set, useStore } from '../store'
+import { addItem, currentOwner, findItem, patchItem, replaceImage, set, useStore } from '../store'
 import { t } from '../strings'
 import { videoInfo } from './media'
 import { decodePhoto } from './photo'
@@ -59,8 +59,8 @@ export async function dropContent(files: File[], together: boolean): Promise<voi
   const loads = files.map((f) =>
     VIDEO.test(f.name) ? { video: window.api.videoFile(f) } : { image: window.api.readPhoto(f) }
   )
-  const { doc, activeMaskId, itemId } = useStore.getState()
-  const items = doc.masks.find((m) => m.id === activeMaskId)?.items ?? []
+  const { itemId } = useStore.getState()
+  const items = currentOwner(useStore.getState())?.items ?? []
   const layer = together ? 'top' : (items.find((i) => i.id === itemId)?.layer ?? items[0]?.layer)
   for (const [i, load] of loads.entries()) {
     const target: Target = { layer, place: places[i] }

@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { isPicture } from '../../../shared/content'
 import type { Place } from '../../../shared/content'
 import type { Pt } from '../../../shared/geometry'
+import type { DistanceField } from '../../../shared/mask'
 import { CENTRED, boxCorners, boxPoint, inBox, movedPlace, resizedPlace, turnedBy, zoomedPlace } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import type { Size } from '../../../shared/surface'
 import type { Scene } from '../../../shared/types'
-import type { DistanceField } from '../lib/gl'
 import { videoInfo } from '../lib/media'
 import { boxOutline, itemBox, maskSpace, pickAt } from '../lib/pictures'
 import type { MaskSpace } from '../lib/pictures'
@@ -57,6 +57,8 @@ export function PictureOverlay({ size, scene, fields }: {
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const [, setSeen] = useState(0)
+  /** The mask that was clicked. A group's picture is in several, and its handles belong on this one. */
+  const [clicked, setClicked] = useState<string | null>(null)
 
   const videos = scene.masks.flatMap((m) => m.items.flatMap((i) => (i.content.kind === 'video' ? [i.content.path] : [])))
   const wanted = [...new Set(videos)].join('\n')
@@ -66,10 +68,11 @@ export function PictureOverlay({ size, scene, fields }: {
       videoInfo(path).then(() => setSeen((n) => n + 1), () => {})
   }, [wanted])
 
-  const located = (id: string | null): Target | null => {
+  const located = (id: string | null, on = clicked): Target | null => {
     const item = findItem(id)
-    const mask = scene.masks.find((m) => m.items.some((i) => i.id === id))
-    const space = item && mask?.visible ? maskSpace(scene, mask) : null
+    const masks = scene.masks.filter((m) => m.visible && m.items.some((i) => i.id === id))
+    const mask = masks.find((m) => m.id === on) ?? masks[0]
+    const space = item && mask ? maskSpace(scene, mask) : null
     const box = item && space && itemBox(item, space, doc.images)
     if (!item || !space || !box) return null
     return { place: isPicture(item.content) ? (item.content.place ?? CENTRED) : null, box, space }
@@ -97,9 +100,10 @@ export function PictureOverlay({ size, scene, fields }: {
     let target = active
     if (grip === 'move') {
       const hit = pickAt(scene, fields, doc.images, p, Date.now() / 1000)
-      const found = hit?.itemId ? located(hit.itemId) : null
+      const found = hit?.itemId ? located(hit.itemId, hit.maskId) : null
       const onPicture = found?.place ? found : null
       if (hit && (onPicture || !active?.place || !inBox(active.box, active.space.toMask(p)))) {
+        setClicked(hit.maskId)
         if (hit.itemId) pickItem(hit.itemId)
         else pickMask(hit.maskId)
         id = hit.itemId
@@ -132,6 +136,14 @@ export function PictureOverlay({ size, scene, fields }: {
     endDrag()
   }
 
+  /** Goes from a group into the one mask under the pointer. */
+  const onDoubleClick = (e: React.MouseEvent): void => {
+    const r = svg.current!.getBoundingClientRect()
+    const p = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+    const hit = pickAt(scene, fields, doc.images, p, Date.now() / 1000)
+    if (hit && doc.groups.some((g) => g.items.some((i) => i.id === hit.itemId))) pickMask(hit.maskId)
+  }
+
   const zoom = useRef((_by: number): void => {})
   zoom.current = (by) => {
     if (itemId && active?.place) placePicture(itemId, 'zoom', zoomedPlace(active.place, by))
@@ -155,6 +167,7 @@ export function PictureOverlay({ size, scene, fields }: {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDoubleClick={onDoubleClick}
     >
       {active && centre && handle && (
         <>

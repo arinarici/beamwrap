@@ -3,11 +3,12 @@ import { isPicture, rowsOf, showingAt, turnOf } from '../../../shared/content'
 import type { Item, Picture } from '../../../shared/content'
 import { apply, adjugate, quadAspect, unitToQuad } from '../../../shared/geometry'
 import type { Pt } from '../../../shared/geometry'
+import { distanceAt } from '../../../shared/mask'
+import type { DistanceField } from '../../../shared/mask'
 import { boxCorners, inBox, pictureBox, textBox } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { warper } from '../../../shared/surface'
 import type { Scene, SceneMask } from '../../../shared/types'
-import type { DistanceField } from './gl'
 import { videoAspect } from './media'
 import type { Doc } from './project'
 
@@ -69,10 +70,7 @@ export function pickAt(
     const field = fields.get(mask.id)
     if (!space || !field) continue
     const at = space.toPhoto(p)
-    const x = Math.floor(at.x)
-    const y = Math.floor(at.y)
-    const inside = x >= 0 && y >= 0 && x < field.width && y < field.height && field.data[y * field.width + x] <= mask.grow
-    if (!inside) continue
+    if (distanceAt(field, Math.floor(at.x), Math.floor(at.y)) > mask.grow) continue
     const showing = rowsOf(mask.items).map((row) => showingAt(row, now - scene.startedAt, scene.hold)!.item)
     const local = space.toMask(p)
     const picture = showing.toReversed().find((i) => {

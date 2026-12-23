@@ -11,6 +11,9 @@ export type EffectId = (typeof EFFECTS)[number]
 const SURFACE: EffectId[] = ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
 export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
 
+/** Colors that are easy to tell apart, for masks and for mixed effects. */
+export const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
+
 export const FONTS = [
   'Helvetica Neue', 'Avenir Next', 'Futura', 'Impact', 'Georgia', 'Didot',
   'American Typewriter', 'Marker Felt', 'Menlo'
@@ -35,6 +38,8 @@ export type Content =
       kind: 'effect'; effect: EffectId; color: string; speed: number; intensity: number; size: number
       /** How strongly the object's shape shows. Unset is the effect's own default. */
       relief?: number
+      /** On a group: a different effect and color on every mask. The number picks which goes where. */
+      mix?: number
     }
   | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
   | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
@@ -62,6 +67,38 @@ type Effect = Extract<Content, { kind: 'effect' }>
 
 export const reliefOf = (c: Effect): number => c.relief ?? (isSurfaceEffect(c.effect) ? 50 : 0)
 export const usesRelief = (c: Content): boolean => c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
+
+/** Always the same row of numbers from 0 to 1 for the same seed. */
+function chance(seed: number): () => number {
+  let a = seed | 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+  }
+}
+
+/** Goes through all of `list` in random order before starting again, never the same one twice in a row. */
+function shuffled<T>(list: readonly T[], length: number, random: () => number): T[] {
+  const out: T[] = []
+  while (out.length < length) {
+    const round = [...list]
+    for (let i = round.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1))
+      ;[round[i], round[j]] = [round[j], round[i]]
+    }
+    if (round[0] === out.at(-1)) round.push(round.shift()!)
+    out.push(...round)
+  }
+  return out
+}
+
+/** The effect and color that a mix puts on the mask at `index` of its group. Effects made from a shape are for single objects. */
+export function mixAt(seed: number, index: number): Pick<Effect, 'effect' | 'color'> {
+  const at = <T>(list: readonly T[], seed: number): T => shuffled(list, index + 1, chance(seed))[index]
+  return { effect: at(EFFECTS.filter((e) => !isSurfaceEffect(e)), seed), color: at(COLORS, seed + 1e6) }
+}
 
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'
 
@@ -142,7 +179,10 @@ export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean
   if (!timed || !['cut', 'fade', 'wipe'].includes(i.transition)) return false
   if (c.kind === 'color') return isColor(c.color)
   if (c.kind === 'effect')
-    return EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent)
+    return (
+      EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent) &&
+      (c.mix === undefined || Number.isInteger(c.mix))
+    )
   if (isPicture(c)) {
     if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
     return c.kind === 'image' ? hasImage(c.imageId) : isText(c.path)

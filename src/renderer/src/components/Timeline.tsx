@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MAX_DURATION, MIN_DURATION, rowsOf, showingAt } from '../../../shared/content'
 import type { Content, Item, Transition } from '../../../shared/content'
-import type { Mask } from '../lib/project'
+import { shownGroup } from '../../../shared/group'
 import { endDrag, moveItem, patchItem, pickItem, raiseRow, removeItem, set, useStore } from '../store'
+import type { Owner } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
 
 export function contentName(c: Content): string {
-  if (c.kind === 'effect') return t.effects[c.effect]
+  if (c.kind === 'effect') return c.mix === undefined ? t.effects[c.effect] : t.content.mixed
   if (c.kind === 'text') return c.text.trim() || t.content.text
   return c.kind === 'color' ? t.content.color : c.name
 }
@@ -33,10 +34,11 @@ function follow(move: (e: PointerEvent) => void, end: () => void): void {
   window.addEventListener('pointercancel', stop)
 }
 
-/** What a mask shows. Items in a row play in turn; rows play together, the top one in front. */
-export function Timeline({ mask }: { mask: Mask }): React.JSX.Element {
-  const { itemId, adding, startedAt } = useStore()
-  const { items } = mask
+/** What a mask or group shows. Items in a row play in turn; rows play together, the top one in front. */
+export function Timeline({ owner }: { owner: Owner }): React.JSX.Element {
+  const { doc, itemId, adding, startedAt } = useStore()
+  const { items } = owner
+  const like = 'layers' in owner && shownGroup(owner, doc.groups)
   const rows = rowsOf(items)
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -132,7 +134,7 @@ export function Timeline({ mask }: { mask: Mask }): React.JSX.Element {
       <div className={frozen === null ? 'rows' : 'rows stretching'} ref={box}>
         {!rows.length && (
           <div className="track">
-            <p className="muted">{t.content.empty}</p>
+            <p className="muted">{like ? t.content.likeGroup(like.name) : t.content.empty}</p>
           </div>
         )}
         {rows.toReversed().map((row, fromTop) => (
@@ -143,7 +145,7 @@ export function Timeline({ mask }: { mask: Mask }): React.JSX.Element {
                 aria-label={t.content.raise}
                 title={t.content.raise}
                 disabled={fromTop === 0}
-                onClick={() => raiseRow(mask.id, row[0].layer)}
+                onClick={() => raiseRow(owner.id, row[0].layer)}
               >
                 <Icon name="raise" />
               </button>

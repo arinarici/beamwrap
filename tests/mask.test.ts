@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { emptyHistory, record, redo, undo } from '../src/shared/history'
 import {
-  ADD, ERASE, emptyLayers, isFilled, maskCorners, outline, paintStroke, removeSpecks, signedDistance
+  ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, emptyLayers, isFilled, maskCorners, outline, paintStroke, removeSpecks,
+  signedDistance
 } from '../src/shared/mask'
 import { rectQuad } from '../src/shared/geometry'
 import type { Pt } from '../src/shared/geometry'
@@ -26,6 +27,10 @@ describe('mask layers', () => {
     expect(isFilled(drawn, at(30, 30, 60))).toBe(true)
     expect(isFilled(cut, at(30, 30, 60))).toBe(false)
     expect(isFilled(cut, at(15, 30, 60))).toBe(true)
+  })
+  it('shares one blank layer between masks of the same photo', () => {
+    expect(emptyLayers(60, 60).auto).toBe(emptyLayers(60, 60).edits)
+    expect(emptyLayers(60, 50).auto.length).toBe(3000)
   })
   it('keeps brush work when the automatic layer changes', () => {
     const drawn = paintStroke(emptyLayers(20, 20), [{ x: 10, y: 10 }], 3, ERASE)
@@ -81,26 +86,53 @@ describe('removing specks', () => {
   })
 })
 
+/** The slow way: the nearest pixel on the other side of the edge. Everything beyond the photo is outside. */
+function bruteDistance(m: ReturnType<typeof emptyLayers>, x: number, y: number): number {
+  const filled = isFilled(m, at(x, y, m.width))
+  let best = Infinity
+  for (let v = -1; v <= m.height; v++)
+    for (let u = -1; u <= m.width; u++) {
+      const other = u >= 0 && v >= 0 && u < m.width && v < m.height && isFilled(m, at(u, v, m.width))
+      if (other !== filled) best = Math.min(best, Math.hypot(u - x, v - y))
+    }
+  return filled ? 0.5 - best : best - 0.5
+}
+
 describe('signed distance', () => {
   it('matches a brute-force search', () => {
     const w = 24
-    let m = emptyLayers(w, w)
-    m = paintStroke(m, [{ x: 6, y: 8 }, { x: 15, y: 12 }], 3, ADD)
-    const d = signedDistance(m)
+    const m = paintStroke(emptyLayers(w, w), [{ x: 6, y: 8 }, { x: 15, y: 12 }], 3, ADD)
+    const field = signedDistance(m)
     for (let y = 0; y < w; y++)
-      for (let x = 0; x < w; x++) {
-        const filled = isFilled(m, at(x, y, w))
-        let best = Infinity
-        for (let v = -1; v <= w; v++)
-          for (let u = -1; u <= w; u++) {
-            const other = u >= 0 && v >= 0 && u < w && v < w && isFilled(m, at(u, v, w))
-            if (other !== filled) best = Math.min(best, Math.hypot(u - x, v - y))
-          }
-        expect(d[at(x, y, w)]).toBeCloseTo(filled ? 0.5 - best : best - 0.5, 3)
-      }
+      for (let x = 0; x < w; x++) expect(distanceAt(field, x, y)).toBeCloseTo(bruteDistance(m, x, y), 3)
+  })
+  it('counts the edge of the photo as the edge of the mask', () => {
+    const m = polygon(20, 20, rectQuad(0, 0, 20, 20))
+    expect(distanceAt(signedDistance(m), 0, 10)).toBeCloseTo(-0.5, 3)
+    expect(distanceAt(signedDistance(m), 10, 10)).toBeCloseTo(bruteDistance(m, 10, 10), 3)
+  })
+  it('keeps only the surroundings of a small mask, as far as the edge sliders reach', () => {
+    const m = polygon(1440, 1920, rectQuad(700, 900, 30, 200))
+    const field = signedDistance(m)
+    const reach = MAX_GROW + MAX_FEATHER / 2
+    expect(field.data.length).toBeLessThan((1440 * 1920) / 20)
+    expect(distanceAt(field, 700 - reach, 1000)).toBeCloseTo(reach - 0.5, 3)
+    expect(distanceAt(field, 715, 1100 + reach)).toBeCloseTo(reach + 0.5, 3)
+    // The renderer repeats the border of the field for the rest of the photo, so none of it may be near the mask.
+    const { x, y, width, height, data } = field
+    for (let i = 0; i < data.length; i++) {
+      const [u, v] = [i % width, Math.floor(i / width)]
+      if (u === 0 || v === 0 || u === width - 1 || v === height - 1) expect(data[i]).toBeGreaterThan(reach + 8)
+    }
+    expect(x).toBeGreaterThan(0)
+    expect(y).toBeGreaterThan(0)
+    expect(distanceAt(field, 0, 0)).toBeGreaterThan(1000)
   })
   it('is far outside everywhere for an empty mask', () => {
-    expect(Math.min(...signedDistance(emptyLayers(8, 8)))).toBeGreaterThan(1000)
+    const field = signedDistance(emptyLayers(8, 8))
+    expect(field.data.length).toBeGreaterThan(0)
+    expect(Math.min(...field.data)).toBeGreaterThan(1000)
+    expect(distanceAt(field, 0, 0)).toBeGreaterThan(1000)
   })
 })
 

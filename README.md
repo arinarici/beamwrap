@@ -19,6 +19,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | --- | --- |
 | ![A turned picture with its handles over a grid effect](docs/screenshots/8-layers.png) | ![Four parts, one of them playing a video](docs/screenshots/9-split.png) |
 
+| Outline many objects at once | Give each one a different effect |
+| --- | --- |
+| ![Twelve books on two shelves, each with its own mask, in two groups](docs/screenshots/12-outlines.png) | ![A group with mixed effects and its sliders](docs/screenshots/14-groups.png) |
+
 | Let effects follow the object's shape | The same on the projector |
 | --- | --- |
 | ![Contour lines on a guitar, with its depth map](docs/screenshots/10-surface.png) | ![Contour lines on the projector](docs/screenshots/11-projector-surface.png) |
@@ -41,7 +45,8 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    to bend it, click a line to add a point, double-click a point to switch between corner and curve.
    *Done* or Esc hides the points again; double-click a shape to bring them back.
 
-   *Merge with…* makes two masks into one.
+   *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together;
+   see [Many objects at once](#many-objects-at-once).
 4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
@@ -70,6 +75,31 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
 
+### Many objects at once
+
+Outlining every book on a shelf by hand takes long. An AI that can look at pictures can do it, and
+the app takes its answer as an SVG:
+
+1. Mask the whole shelf roughly and align that one mask.
+2. *Outlines from an AI…* gives you the photo with a ruler on it and a ready-made request. Paste both
+   into the AI of your choice, then paste its answer back. Or drop any `.svg` file onto the window, or
+   paste one with Cmd+V. A drawing made on the photo in Illustrator, Figma or Inkscape works as well.
+3. Every outline becomes a mask with the name it has in the drawing, and every layer or group becomes a
+   group. They move with the mask they lie on, so nothing has to be aligned again. That first mask is
+   hidden, as it would cover them, and still moves them all.
+
+The app itself never sends your photo anywhere. The SVG should have the same proportions as the photo.
+
+A group shows the same thing on all its masks. In *Content*, select it in the list and pick an effect, or
+*A different effect on each*: they share the sliders, and *Shuffle again* deals them anew. *One across
+all* spreads a single image, video or effect over the whole group instead of putting it in every mask. To
+let one mask differ, open the group with its arrow, select the mask and choose *Give it something of its
+own*.
+
+Things that stand far in front of the shelf land slightly off, because the photo and the projector see
+them from different spots. Take the photo from right beside the projector's lens, or set those masks to
+*On its own* in *Align*.
+
 Videos: MP4, MOV and WebM, up to what your Mac can decode (H.264 is the safe choice; ProRes does not
 play). They loop, without sound. A project remembers where a video is rather than copying it, so
 keep the file in place. Images are stored in the project.
@@ -93,6 +123,7 @@ keep the file in place. Images are stored in the project.
 | Option-drag a curve handle | Move it without the opposite one |
 | Esc on the projector | Stop projecting |
 | Cmd+Z / Shift+Cmd+Z | Undo / redo |
+| Cmd+V | Make masks from a copied SVG |
 | Cmd+S, Cmd+O, Cmd+N | Save, open, new project |
 
 Your work is saved automatically and comes back when you reopen the app. *Save* writes a `.pmap`
@@ -128,8 +159,9 @@ npm run dev
 ### Where things are
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
-  bend grid), `align.ts` (which masks move together), `shape.ts` (pen outlines), `mask.ts` (layers,
-  brush, distance field), `content.ts` (what a mask shows and when), `place.ts` (where a picture sits
+  bend grid), `align.ts` (which masks move together), `group.ts` (which masks show the same),
+  `shape.ts` (pen outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
+  field), `content.ts` (what a mask shows and when), `place.ts` (where a picture sits
   in its mask), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
   `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
@@ -147,6 +179,8 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
+- [x] Many masks at once: outlines from an SVG, groups, mixed effects
+- [ ] Your own effects: paste shader code, for example from an AI, and get the same sliders
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 

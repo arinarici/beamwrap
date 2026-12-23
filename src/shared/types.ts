@@ -1,6 +1,7 @@
 import type { Aligned } from './align'
-import type { Item } from './content'
 import type { Quad } from './geometry'
+import type { Member } from './group'
+import type { DistanceField } from './mask'
 import type { ModelName } from './models'
 import type { Relief } from './relief'
 import type { Shape } from './shape'
@@ -27,7 +28,7 @@ export interface Part {
   parent: Part | null
 }
 
-export interface MaskInfo extends Aligned {
+export interface MaskInfo extends Aligned, Member {
   name: string
   color: string
   visible: boolean
@@ -38,11 +39,10 @@ export interface MaskInfo extends Aligned {
   guess: GuessSize
   /** Drawn outlines, kept as points so they can be edited later. */
   shapes: Shape[]
-  /** What it shows, in order. Empty shows the mask's color. */
-  items: Item[]
   part: Part | null
 }
 
+/** Here `items` is all it shows: its own content or its group's. Empty shows the mask's color. */
 export interface SceneMask extends MaskInfo {
   /** Where the content's corners go in the photo. Null while the mask is empty. */
   frame: Quad | null
@@ -69,7 +69,7 @@ export interface Scene {
 /** Control panel to projector. */
 export type ToOutput =
   | { type: 'photo'; data: Uint8Array | null }
-  | { type: 'mask'; id: string; width: number; height: number; distance: Float32Array }
+  | { type: 'mask'; id: string; field: DistanceField }
   | { type: 'image'; id: string; data: Uint8Array }
   | { type: 'relief'; id: string; relief: Relief }
   | { type: 'scene'; scene: Scene }
@@ -126,6 +126,8 @@ export interface Api {
   /** Resolves when it has ended, well or not. The status tells which. */
   downloadModel(name: ModelName): Promise<void>
   onModelStatus(fn: (s: { name: ModelName; status: ModelStatus }) => void): () => void
+  /** Asks where to put a picture. Resolves to whether it was saved. */
+  savePicture(name: string, data: Uint8Array): Promise<boolean>
   openProject(): Promise<{ name: string; text: string } | null>
   /** Resolves to the file name, or null when cancelled. */
   saveProject(text: string, saveAs: boolean): Promise<string | null>
