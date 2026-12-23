@@ -222,6 +222,23 @@ await new Session().run(async (s) => {
   await page.screenshot({ path: `${shots}/9-split.png` })
   s.ok('a mask splits into parts with their own content')
 
+  await page.getByRole('button', { name: 'Split this mask' }).click()
+  await page.getByRole('menuitemradio', { name: 'Two stacked' }).click()
+  await page.waitForTimeout(300)
+  const colors = (await s.save()).masks.map((m) => m.color)
+  assert.equal(new Set(colors).size, 5, `two parts share a color: ${colors}`)
+  const mergeBack = async (into) => {
+    await page.getByRole('button', { name: 'Split this mask' }).click()
+    await page.getByRole('menuitemradio', { name: `Merge back into ${into}`, exact: true }).click()
+    await page.waitForTimeout(300)
+    return (await s.save()).masks
+  }
+  const four = await mergeBack('Mask 1.4')
+  assert.deepEqual(four.map((m) => m.name), ['Mask 1.1', 'Mask 1.2', 'Mask 1.3', 'Mask 1.4'])
+  assert.deepEqual(four[3].shapes[0].points, parts[3].shapes[0].points)
+  assert.deepEqual(four[3].items.map((i) => i.content.kind), ['video'], 'merging from an empty part lost the content')
+  s.ok('parts split again get colors of their own, and merge back')
+
   // ---- Dropping ----
 
   const overlay = page.locator('.drop-overlay')
@@ -260,4 +277,11 @@ await new Session().run(async (s) => {
   await page.getByText('This video was moved, renamed or deleted.').waitFor()
   assert.deepEqual(real(), [])
   s.ok('a video that has gone missing is pointed out')
+
+  const [whole, ...none] = await mergeBack('Mask 1')
+  assert.equal(none.length, 0)
+  assert.equal(whole.name, 'Mask 1')
+  assert.deepEqual(whole.shapes[0].points.map(({ x, y }) => [Math.round(x / 10), Math.round(y / 10)]), [[20, 15], [140, 15], [140, 90], [20, 90]])
+  assert.deepEqual(whole.items.map((i) => i.content.kind), ['video', 'image'])
+  s.ok('after a restart the parts still merge back into the whole mask, with the picked part\'s content')
 })

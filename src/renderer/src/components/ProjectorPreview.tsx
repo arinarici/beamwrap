@@ -31,6 +31,7 @@ export function ProjectorPreview(): React.JSX.Element {
           photo={photo.bitmap}
           fields={fields}
           images={images}
+          reliefs={state.reliefs}
           upcoming={allItems(scene)}
           items={(now) => projectorItems(scene, now)}
           animated={isAnimated(scene)}

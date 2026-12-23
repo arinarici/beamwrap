@@ -2,9 +2,14 @@
 
 export const EFFECTS = [
   'waves', 'flow', 'smoke', 'fire', 'water', 'lightning',
-  'grid', 'stars', 'kaleidoscope', 'sweep', 'edge', 'pulse'
+  'grid', 'stars', 'kaleidoscope', 'sweep', 'edge', 'pulse',
+  'contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow'
 ] as const
 export type EffectId = (typeof EFFECTS)[number]
+
+/** Effects made of the object's own shape. The others can bend to it, but do not need it. */
+const SURFACE: EffectId[] = ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
+export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
 
 export const FONTS = [
   'Helvetica Neue', 'Avenir Next', 'Futura', 'Impact', 'Georgia', 'Didot',
@@ -24,7 +29,11 @@ export interface Place {
 /** Slider values run from 0 to 100, with 50 as the normal setting. */
 export type Content =
   | { kind: 'color'; color: string }
-  | { kind: 'effect'; effect: EffectId; color: string; speed: number; intensity: number; size: number }
+  | {
+      kind: 'effect'; effect: EffectId; color: string; speed: number; intensity: number; size: number
+      /** How strongly the object's shape shows. Unset is the effect's own default. */
+      relief?: number
+    }
   | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
   | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
   | { kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number }
@@ -43,6 +52,11 @@ export interface Item {
 }
 
 export type Picture = Extract<Content, { kind: 'image' | 'video' }>
+
+type Effect = Extract<Content, { kind: 'effect' }>
+
+export const reliefOf = (c: Effect): number => c.relief ?? (isSurfaceEffect(c.effect) ? 50 : 0)
+export const usesRelief = (c: Content): boolean => c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
 
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'
 
@@ -119,7 +133,7 @@ export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean
   if (!timed || !['cut', 'fade', 'wipe'].includes(i.transition)) return false
   if (c.kind === 'color') return isColor(c.color)
   if (c.kind === 'effect')
-    return EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size].every(isPercent)
+    return EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent)
   if (isPicture(c)) {
     if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
     return c.kind === 'image' ? hasImage(c.imageId) : isText(c.path)

@@ -20,6 +20,7 @@ const PATHS = {
   fade: 'M4 19 20 5v14H4Z',
   wipe: 'M4 5h16v14H4V5Zm8 0v14M15 12h3M16.500 10.500 18 12l-1.500 1.500',
   split: 'M4 5h16v14H4V5Zm8 0v14M4 12h16',
+  merge: 'M5 5v3c0 4 7 3 7 8v3M19 5v3c0 4-7 3-7 8',
   columns2: 'M4 5h16v14H4V5Zm8 0v14',
   columns3: 'M3 5h18v14H3V5Zm6 0v14M15 5v14',
   rows2: 'M4 5h16v14H4V5Zm0 7h16',

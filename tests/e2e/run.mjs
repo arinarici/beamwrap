@@ -1,4 +1,4 @@
-// Runs both halves at the same time.
+// Runs the parts at the same time.
 import { spawn } from 'node:child_process'
 
 const run = (file) =>
@@ -12,5 +12,5 @@ const run = (file) =>
     })
   })
 
-const codes = await Promise.all(['mapping', 'content'].map(run))
+const codes = await Promise.all(['mapping', 'content', 'surface'].map(run))
 process.exitCode = codes.some(Boolean) ? 1 : 0

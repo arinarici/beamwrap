@@ -2,6 +2,7 @@ import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerSaveBlocker, protocol, screen, shell } from 'electron'
 import type { Display, MenuItemConstructorOptions } from 'electron'
+import type { ModelName } from '../shared/models'
 import type { DisplayInfo, MenuCommand, OutputStatus } from '../shared/types'
 import * as files from './files'
 import { serveVideo } from './media'
@@ -227,8 +228,10 @@ function registerIpc(): void {
   ipcMain.handle('photo:choose', () => files.choosePhoto(parent()))
   ipcMain.handle('photo:read', (_e, path: string) => files.readPhoto(path))
   ipcMain.handle('video:choose', () => files.chooseVideo(parent()))
-  ipcMain.handle('model:status', () => modelStatus())
-  ipcMain.handle('model:download', () => downloadModel((s) => control?.webContents.send('model:status', s)))
+  ipcMain.handle('model:status', (_e, name: ModelName) => modelStatus(name))
+  ipcMain.handle('model:download', (_e, name: ModelName) =>
+    downloadModel(name, (status) => control?.webContents.send('model:status', { name, status }))
+  )
   ipcMain.handle('project:open', () => files.openProject(parent()))
   ipcMain.handle('project:save', (_e, text: string, saveAs: boolean) => files.saveProject(parent(), text, saveAs))
   ipcMain.handle('project:forget', () => files.forgetProjectPath())

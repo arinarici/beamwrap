@@ -15,9 +15,15 @@ const en = {
     next: 'Next: make a mask'
   },
   model: {
-    downloading: 'Downloading the smart selector, needed once',
+    downloading: {
+      segment: 'Downloading the smart selector, needed once',
+      depth: 'Downloading the depth reader, needed once'
+    },
     progress: (done: number, total: number): string => `${done} of ${total} MB`,
-    failed: 'The smart selector could not be downloaded. Check your internet connection. Brush and Shape work without it.',
+    failed: {
+      segment: 'The smart selector could not be downloaded. Check your internet connection. Brush and Shape work without it.',
+      depth: 'The depth reader could not be downloaded. Check your internet connection. Only effects that follow the surface need it.'
+    },
     retry: 'Try again',
     waiting: 'Smart selection is ready when the download finishes. Brush and Shape work now.'
   },
@@ -29,6 +35,7 @@ const en = {
     shape: 'Shape'
   },
   toolHints: {
+    none: 'Click a mask to select it, double-click a shape to edit it, or pick a tool above.',
     add: 'Click the object. Click again on any part that was missed.',
     remove: 'Click any part that should not be selected.',
     brush: 'Paint over parts to add them.',
@@ -52,6 +59,9 @@ const en = {
     grow: 'Grow or shrink edge',
     feather: 'Soften edge',
     editShape: 'Edit shape',
+    done: 'Done',
+    merge: 'Merge with…',
+    mergeHint: 'Make this mask and another one into a single mask',
     point: 'Point',
     corner: 'Corner',
     curve: 'Curve',
@@ -109,12 +119,20 @@ const en = {
     split: 'Split',
     splitHint: 'Split this mask into parts that each show something else',
     splits: { columns2: 'Two side by side', rows2: 'Two stacked', columns3: 'Three side by side', grid: 'Four' },
+    mergeParts: (name: string): string => `Merge back into ${name}`,
     play: 'Play all',
     seconds: (n: number): string => `${n} s`,
     pickHint: 'Click something in the picture, or in the list under it, to change it.',
     speed: 'Speed',
     intensity: 'Intensity',
     size: 'Size',
+    follow: 'Follow the surface',
+    relief: 'Relief',
+    surfaceEffects: 'Made from the object\u2019s shape',
+    reading: 'Reading the shape of this object…',
+    waitingForDepth: 'This follows the shape of the object as soon as the depth reader is downloaded.',
+    depthMap: 'Depth: brighter is closer',
+    facingMap: 'Which way it faces',
     font: 'Font',
     scroll: 'Scroll',
     scrolls: { off: 'Off', left: 'Left', right: 'Right' },
@@ -147,7 +165,13 @@ const en = {
     kaleidoscope: 'Kaleidoscope',
     sweep: 'Light sweep',
     edge: 'Glowing edge',
-    pulse: 'Pulse'
+    pulse: 'Pulse',
+    contours: 'Contours',
+    scan: 'Depth scan',
+    liquid: 'Liquid',
+    chrome: 'Chrome',
+    light: 'Moving light',
+    rainbow: 'Rainbow'
   },
   output: {
     start: 'Start projecting',
@@ -165,7 +189,8 @@ const en = {
     video: 'That video could not be played. Try an MP4 or MOV made with H.264.',
     project: 'That file is not a project this version can open.',
     save: 'The project could not be saved. Try another folder.',
-    segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.'
+    segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.',
+    depth: 'The shape of this object could not be read. Restart the app to try again.'
   },
   undo: 'Undo',
   redo: 'Redo',

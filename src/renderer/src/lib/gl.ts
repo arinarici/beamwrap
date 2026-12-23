@@ -1,7 +1,10 @@
+import { isSurfaceEffect, reliefOf } from '../../../shared/content'
 import type { Content, EffectId } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
 import { pictureBox } from '../../../shared/place'
+import { sampleRelief } from '../../../shared/relief'
+import type { Relief } from '../../../shared/relief'
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
@@ -91,21 +94,44 @@ void main() {
   outColor = vec4(uColor * a, a);
 }`
 
-/** `skip` saves work outside the mask. Pictures must not: it upsets their mipmaps along the edge. */
-const contentShader = (body: string, skip: boolean): string => `#version 300 es
+/**
+ * Lets an ordinary effect run over the surface: the pattern bends with it and
+ * drifts down its slopes. Two copies take turns, each fading out before it
+ * jumps back to its start. Where the surface is flat the two are the same.
+ */
+const FLOW = `
+vec3 flowing(vec2 uv, vec2 p, float t, float edge) {
+  if (uRelief == 0.0) return effect(uv, p, t, edge);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    float turn = fract(t * 0.2 + float(i) * 0.5);
+    vec2 by = normal.xy * (0.06 + 0.28 * turn);
+    sum += effect(uv - by / vec2(uAspect, -1.0), p - by / uSize, t, edge) * (1.0 - abs(2.0 * turn - 1.0));
+  }
+  return sum;
+}`
+
+/**
+ * `skip` saves work outside the mask. Pictures must not: it upsets their
+ * mipmaps along the edge.
+ */
+const contentShader = (body: string, skip: boolean, flows: boolean): string => `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uMask, uPicture;
+uniform sampler2D uMask, uPicture, uShape;
 uniform mat3 uFrame;
 uniform vec3 uColor;
-uniform vec4 uBox;
-uniform float uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
+uniform vec4 uBox, uShapeBox;
+uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
 uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
+// The object's shape at this spot: which way it faces (x right, y up, z out), and how near it is.
+vec3 normal = vec3(0.0, 0.0, 1.0);
+float depth = 0.5;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -134,6 +160,7 @@ vec3 shiftHue(vec3 c, float turn) {
 }
 vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
 }
+${flows ? FLOW : ''}
 
 void main() {
   vec3 q = uFrame * vec3(vUv, 1.0);
@@ -154,7 +181,10 @@ void main() {
   a *= uLeaving ? 1.0 - arrived : arrived;
 ${skip ? '  if (a <= 0.0) discard;' : ''}
   vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
-  vec3 color = clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
+  vec4 shape = texture(uShape, (vUv - uShapeBox.xy) / uShapeBox.zw);
+  normal = normalize(vec3(shape.xy * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
+  depth = shape.z;
+  vec3 color = clamp(${flows ? 'flowing' : 'effect'}(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
   if (uSeeThrough) cover = max(color.r, max(color.g, color.b));
   outColor = vec4(color, cover) * a;
 }`
@@ -217,6 +247,8 @@ export class SceneRenderer {
   private positions: WebGLBuffer
   private photo: { source: ImageBitmap; texture: WebGLTexture } | null = null
   private masks = new Map<string, { source: Float32Array; texture: WebGLTexture }>()
+  private reliefs = new Map<string, { source: Relief; texture: WebGLTexture }>()
+  private sample: { source: Relief; texture: WebGLTexture } | null = null
   private images = new Map<string, Picture & { source: ImageBitmap }>()
   private texts = new Map<string, Picture>()
   private videos = new Map<string, Picture & { shown: number }>()
@@ -226,6 +258,8 @@ export class SceneRenderer {
   /** Where two items are mixed before they go on top of what is already drawn. */
   private mixer: { frame: WebGLFramebuffer; texture: WebGLTexture; size: Size } | null = null
   private blank: WebGLTexture
+  /** Stands in until a mask's shape has been read. */
+  private flat: WebGLTexture
   readonly pool = new VideoPool()
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -259,6 +293,7 @@ export class SceneRenderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     this.blank = this.texture()
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    this.flat = this.reliefTexture(1, 1, new Float32Array([0, 0, 0.5, 1]))
   }
 
   /** Compiled the first time it is needed. */
@@ -273,7 +308,8 @@ export class SceneRenderer {
           ? COPY
           : contentShader(
               name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name],
-              name !== 'picture' && name !== 'strip'
+              name !== 'picture' && name !== 'strip',
+              name in EFFECT_SOURCE && !isSurfaceEffect(name as EffectId)
             )
       const handle = gl.createProgram()
       for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]] as const) {
@@ -299,6 +335,7 @@ export class SceneRenderer {
       gl.useProgram(handle)
       gl.uniform1i(program.at('uMask'), 0)
       gl.uniform1i(program.at('uPicture'), 1)
+      gl.uniform1i(program.at('uShape'), 2)
       this.programs.set(name, program)
     }
     gl.useProgram(program.handle)
@@ -313,6 +350,13 @@ export class SceneRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return texture
+  }
+
+  private reliefTexture(width: number, height: number, data: Float32Array): WebGLTexture {
+    const { gl } = this
+    const texture = this.texture()
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
     return texture
   }
 
@@ -349,6 +393,17 @@ export class SceneRenderer {
     }
   }
 
+  setReliefs(reliefs: Map<string, Relief>): void {
+    for (const [id, old] of this.reliefs)
+      if (reliefs.get(id) !== old.source) {
+        this.gl.deleteTexture(old.texture)
+        this.reliefs.delete(id)
+      }
+    for (const [id, source] of reliefs)
+      if (!this.reliefs.has(id))
+        this.reliefs.set(id, { source, texture: this.reliefTexture(source.width, source.height, source.data) })
+  }
+
   setImages(images: Map<string, ImageBitmap>): void {
     for (const [id, old] of this.images)
       if (images.get(id) !== old.source) {
@@ -377,7 +432,7 @@ export class SceneRenderer {
       const [a, b, c, d] = item.frame
       const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
       usedItems.add(item.itemId)
-      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, now, usedTexts)
+      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, this.reliefs.get(item.maskId), now, usedTexts)
     }
     for (const item of items) {
       if (item.kind === 'content') {
@@ -432,10 +487,14 @@ export class SceneRenderer {
     const { gl } = this
     this.begin(size, background)
     this.place(WHOLE, { width: 1, height: 1 })
+    if (!this.sample) {
+      const source = sampleRelief()
+      this.sample = { source, texture: this.reliefTexture(source.width, source.height, source.data) }
+    }
     for (const { x, y, width, height, id, content } of tiles) {
       gl.viewport(x, size.height - y - height, width, height)
       const draw = { itemId: id, content, local: 0, grow: 0, feather: 0, seeThrough: false }
-      this.content(draw, WHOLLY, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, now, new Set())
+      this.content(draw, WHOLLY, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, this.sample, now, new Set())
     }
   }
 
@@ -453,7 +512,8 @@ export class SceneRenderer {
   /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
   private content(
     item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough'>,
-    mix: Mix, frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null, now: number, usedTexts: Set<string>
+    mix: Mix, frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null,
+    relief: { source: Relief; texture: WebGLTexture } | undefined, now: number, usedTexts: Set<string>
   ): void {
     const { gl } = this
     const { content } = item
@@ -484,6 +544,10 @@ export class SceneRenderer {
     const effect = content.kind === 'effect' ? content : null
     gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now) : 0)
     gl.uniform1f(at('uIntensity'), effect ? effect.intensity / 50 : 1)
+    gl.uniform1f(at('uRelief'), effect ? reliefOf(effect) / 50 : 0)
+    gl.uniform4f(at('uShapeBox'), ...(relief?.source.box ?? ([0, 0, 1, 1] as const)))
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, relief?.texture ?? this.flat)
     gl.uniform1f(at('uSize'), effect ? 2 ** ((effect.size - 50) / 25) : 1)
     gl.uniformMatrix3fv(at('uFrame'), true, frame)
     gl.uniform1f(at('uAspect'), aspect)

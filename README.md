@@ -3,7 +3,7 @@
 Projection mapping for macOS that anyone can use. Take a photo, click the object, drag four
 corners until the light lands on it. Everything runs on your Mac, with no account and no cloud.
 
-> **Status.** Masking, alignment and content work. Effects that follow an object's depth come next.
+> **Status.** Masking, alignment, content and effects that follow an object's shape work.
 
 ## Screenshots
 
@@ -18,6 +18,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | Show things on top of each other | Split a mask into parts |
 | --- | --- |
 | ![A picture with corner handles over a grid effect](docs/screenshots/8-layers.png) | ![Four parts, one of them playing a video](docs/screenshots/9-split.png) |
+
+| Let effects follow the object's shape | The same on the projector |
+| --- | --- |
+| ![Contour lines on a guitar, with its depth map](docs/screenshots/10-surface.png) | ![Contour lines on the projector](docs/screenshots/11-projector-surface.png) |
 
 | Projector, Align mode | Projector, Show mode |
 | --- | --- |
@@ -35,11 +39,14 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    For walls and boxes, *Shape* is often quicker. Click for a corner, or hold and drag for a curve,
    and click the first point to finish. Shapes stay editable: drag a point to move it, drag a line
    to bend it, click a line to add a point, double-click a point to switch between corner and curve.
+   *Done* or Esc hides the points again; double-click a shape to bring them back.
+
+   *Merge with…* makes two masks into one.
 4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
    - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
-5. **Content.** Choose what each mask shows: one of 12 moving effects, an image, a video, text or a
+5. **Content.** Choose what each mask shows: one of 18 moving effects, an image, a video, text or a
    plain color. You can also drop an image or video onto the window. Everything takes on the
    surface's perspective by itself.
    - *Move and resize.* Drag an image or video in the preview to move it, drag a corner or scroll to
@@ -50,7 +57,13 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
      drag an item to reorder it or put it in another row, drag its right edge to change how long it
      stays, and click the small icon in front of it to change how it appears. *Play all* runs the show
      from the start.
-   - *Split* cuts a mask into two, three or four parts, each with its own content.
+   - *Split* cuts a mask into two, three or four parts, each with its own content. The same menu merges
+     the parts back, also after you reopen the project. The part you have selected keeps its content.
+   - *Follow the shape.* The app reads from the photo how near each spot of the object is and which way
+     it faces. Six effects are made from that: contours, depth scan, liquid, chrome, moving light and
+     rainbow. The other effects bend and flow over the object with the *Follow the surface* slider.
+     The panel shows what was read. It works best on objects with some shape to them, photographed
+     large and evenly lit; on a flat wall there is little to follow.
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
 
@@ -68,6 +81,7 @@ keep the file in place. Images are stored in the project.
 | Option-click, right-click | Opposite of the current click tool |
 | Pinch, or Cmd + scroll | Zoom the photo |
 | Enter / Esc | Finish / cancel a shape |
+| Esc | Put the tool away: points hide, and clicks only pick a mask |
 | Delete | Remove the selected point, or the whole shape |
 | Arrow keys, on a shape | Move the selected point or shape by 1 photo pixel (Shift: 10) |
 | Arrow keys, on content | Nudge the selected image or video (Shift: 10 times as far) |
@@ -87,8 +101,8 @@ Build the `.dmg` as shown below and drag the app to Applications. It is not sign
 Developer certificate, so a copy downloaded from the internet is blocked the first time: open it
 once, then allow it in System Settings → Privacy & Security.
 
-On first launch the app downloads its selection model (about 40 MB) and keeps it. After that it
-needs no internet connection.
+On first launch the app downloads two AI models and keeps them: one to select objects (about 40 MB)
+and one to read their depth (about 50 MB). After that it needs no internet connection.
 
 ## Develop
 
@@ -112,23 +126,23 @@ npm run dev
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
   bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
-  (what a mask shows and when), `place.ts` (where a picture sits in its mask), `history.ts` (undo).
+  (what a mask shows and when), `place.ts` (where a picture sits in its mask), `relief.ts` (from
+  depth to the way a surface faces), `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
-  (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).
+  (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`),
+  depth (`lib/depth.worker.ts`), all interface text (`strings.ts`).
 
 To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
-`src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders.
+`src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders. Effects can read
+`normal` and `depth`; list those that are made from them under `SURFACE` too.
 
 ## Roadmap
 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
-- [ ] Merge masks: turn the parts of a split back into one mask, also after reopening the project. The selected part's content stays
-- [ ] Shapes: a clear way out of editing, with a *Done* button and Esc, that hides the points. Today they stay until another tool is picked
-- [ ] Split: splitting a part again reuses colors, so two masks in the list can look the same
-- [ ] Depth and normal maps, with effects that use them
+- [x] Depth and normal maps from the photo, with effects that follow them
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 - [ ] Webcam calibration
@@ -136,4 +150,6 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 ## License
 
 [MIT](LICENSE). Selection uses [SlimSAM](https://huggingface.co/Xenova/slimsam-77-uniform)
-(Apache 2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0).
+(Apache 2.0) and depth
+[Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache 2.0),
+both through [transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0).

@@ -5,14 +5,16 @@ import { cellQuads } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { KEEP, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { ADD, KEEP, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
+import type { ModelName } from '../../shared/models'
 import { CENTRED } from '../../shared/place'
+import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
-import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Scene } from '../../shared/types'
+import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene } from '../../shared/types'
 import type { DistanceField } from './lib/gl'
 import type { Photo } from './lib/photo'
 import { EMPTY_DOC } from './lib/project'
@@ -30,7 +32,8 @@ interface State {
   savedDoc: Doc
   fileName: string | null
   step: Step
-  tool: Tool
+  /** Null leaves the masks alone: clicks only pick one. */
+  tool: Tool | null
   brushSize: number
   /** Points of the outline being drawn, before it is closed. */
   draft: PenPoint[]
@@ -48,7 +51,11 @@ interface State {
   adding: number | 'top' | null
   startedAt: number
   output: OutputStatus
-  model: ModelStatus
+  models: Record<ModelName, ModelStatus>
+  /** The shape of what each mask covers, for the masks whose effects need it. */
+  reliefs: Map<string, Relief>
+  /** Mask whose shape is being read. */
+  reading: string | null
   busy: 'preparing' | 'selecting' | null
   /** Clicks the AI is still working on. */
   pending: { maskId: string; clicks: Click[] } | null
@@ -74,7 +81,9 @@ export const useStore = create<State>()(() => ({
   adding: null,
   startedAt: Date.now() / 1000,
   output: { open: false, displayId: null, size: { width: 1920, height: 1080 }, displays: [] },
-  model: { state: 'missing' },
+  models: { segment: { state: 'missing' }, depth: { state: 'missing' } },
+  reliefs: new Map(),
+  reading: null,
   busy: null,
   pending: null,
   error: null
@@ -83,7 +92,13 @@ export const useStore = create<State>()(() => ({
 const get = useStore.getState
 export const set = useStore.setState
 
-const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d']
+const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
+
+/** A color no mask has yet, or else the one used least. */
+function freeColor(used: string[]): string {
+  const uses = COLORS.map((c) => used.filter((u) => u === c).length)
+  return COLORS[uses.indexOf(Math.min(...uses))]
+}
 
 // ---- Derived data, cached because layers never change in place ----
 
@@ -232,14 +247,13 @@ export function addMask(): string | null {
   const { doc } = get()
   if (!doc.photo) return null
   const id = crypto.randomUUID()
-  const used = new Set(doc.masks.map((m) => m.color))
   const names = new Set(doc.masks.map((m) => m.name))
   let n = 1
   while (names.has(t.mask.name(n))) n++
   const mask: Mask = {
     id,
     name: t.mask.name(n),
-    color: COLORS.find((c) => !used.has(c)) ?? COLORS[doc.masks.length % COLORS.length],
+    color: freeColor(doc.masks.map((m) => m.color)),
     visible: true,
     grow: 0,
     feather: 0,
@@ -248,6 +262,7 @@ export function addMask(): string | null {
     shapes: [],
     own: null,
     items: [],
+    part: null,
     layers: emptyLayers(doc.photo.width, doc.photo.height)
   }
   change(null, (d) => ({ ...d, masks: [...d.masks, mask] }))
@@ -261,6 +276,67 @@ export function removeMask(id: string): void {
   const { activeMaskId, alignMaskId, doc } = get()
   if (activeMaskId === id) set({ activeMaskId: doc.masks.at(-1)?.id ?? null })
   if (alignMaskId === id) set({ alignMaskId: null, selected: null })
+}
+
+const isPlain = (m: Mask): boolean => !m.layers.auto.includes(1) && m.layers.edits.every((v) => v === KEEP)
+
+/**
+ * Makes `keep` cover the others as well. Drawn shapes stay editable; anything
+ * else becomes brush work, which later clicks leave alone. It goes on showing
+ * what it showed, or if that is nothing, what the others showed.
+ */
+function join(keep: Mask, others: Mask[], patch: Partial<Mask>): void {
+  const all = [keep, ...others]
+  const { width, height } = keep.layers
+  const blank = emptyLayers(width, height)
+  const shapes = all.every(isPlain) ? all.flatMap((m) => m.shapes) : []
+  const layers = shapes.length
+    ? { ...blank, shapes: fillShapes(shapes, width, height) }
+    : { ...blank, edits: blank.edits.map((_, i) => (all.some((m) => isFilled(m.layers, i)) ? ADD : KEEP)) }
+  const items = all.find((m) => m.items.length)?.items ?? []
+  const gone = new Set(others.map((m) => m.id))
+  cancelSegment()
+  change(null, (d) => ({
+    ...d,
+    masks: d.masks
+      .filter((m) => !gone.has(m.id))
+      .map((m) => (m.id === keep.id ? { ...m, visible: true, clicks: [], shapes, layers, items, ...patch } : m))
+  }))
+  if (gone.has(get().alignMaskId ?? '')) set({ alignMaskId: null, selected: null })
+  set({ picked: null })
+}
+
+export function mergeMasks(id: string, otherId: string): void {
+  const { masks } = get().doc
+  const keep = masks.find((m) => m.id === id)
+  const other = masks.find((m) => m.id === otherId)
+  if (keep && other) join(keep, [other], {})
+}
+
+function isPartOf(m: Mask, of: string): boolean {
+  for (let p = m.part; p; p = p.parent) if (p.of === of) return true
+  return false
+}
+
+/** Undoes a split at any later time. */
+export function mergeParts(id: string): void {
+  const { masks } = get().doc
+  const keep = masks.find((m) => m.id === id)
+  if (!keep?.part) return
+  const { of, name, color, outline: drawn, parent } = keep.part
+  const others = masks.filter((m) => m !== keep && isPartOf(m, of))
+  const patch: Partial<Mask> = { name, color, part: parent }
+  const { width, height } = keep.layers
+  if (drawn && [keep, ...others].every(isPlain)) {
+    // Parts that were not reshaped go back to the outline they were cut from.
+    const before = fillShapes([drawn], width, height)
+    const after = fillShapes([keep, ...others].flatMap((m) => m.shapes), width, height)
+    const wrong = before.reduce((sum, v, i) => sum + (v === after[i] ? 0 : 1), 0)
+    if (wrong < before.reduce((sum, v) => sum + v, 0) * 0.01)
+      Object.assign(patch, { shapes: [drawn], layers: { ...emptyLayers(width, height), shapes: before } })
+  }
+  join(keep, others, patch)
+  pickMask(id)
 }
 
 /** The mask to draw on, made on demand so the first click just works. */
@@ -345,8 +421,8 @@ function cancelSegment(): void {
 }
 
 export function warmUp(): void {
-  const { doc, model, step } = get()
-  if (doc.photo && model.state === 'ready' && step === 'mask') void prepare(doc.photo)
+  const { doc, models, step } = get()
+  if (doc.photo && models.segment.state === 'ready' && step === 'mask') void prepare(doc.photo)
 }
 
 async function prepare(photo: Photo): Promise<boolean> {
@@ -384,7 +460,7 @@ async function select(maskId: string, clicks: Click[], guess: GuessSize): Promis
 }
 
 export function clickPhoto(click: Click): void {
-  if (get().model.state !== 'ready') return
+  if (get().models.segment.state !== 'ready') return
   const mask = maskToEdit()
   if (!mask) return
   const { pending } = get()
@@ -607,28 +683,35 @@ export function splitMask(id: string, columns: number, rows: number): void {
   const mask = get().doc.masks.find((m) => m.id === id)
   const frame = mask && cornersOf([mask])
   if (!mask || !frame) return
-  const { width, height, auto, edits } = mask.layers
+  const { width, height } = mask.layers
   const [outlineShape] = mask.shapes
   const straight =
     mask.shapes.length === 1 && outlineShape.points.length === 4 && outlineShape.points.every((p) => !p.in && !p.out)
   // Four plain corners give parts that can still be edited as shapes. Anything else is cut pixel by pixel.
-  const plain = straight && !auto.includes(1) && edits.every((v) => v === KEEP)
+  const plain = straight && isPlain(mask)
   const blank = emptyLayers(width, height)
+  const part: Part = {
+    of: crypto.randomUUID(), name: mask.name, color: mask.color, outline: plain ? outlineShape : null, parent: mask.part
+  }
+  const used = get().doc.masks.map((m) => m.color)
   const parts = cellQuads(frame, columns, rows, plain ? 0 : 0.25).map((quad, i): Mask => {
     const shape: Shape = { id: crypto.randomUUID(), points: quad.map(corner) }
     const cell = fillShapes([shape], width, height)
+    const color = i ? freeColor(used) : mask.color
+    used.push(color)
     return {
       ...mask,
       id: crypto.randomUUID(),
       name: `${mask.name}.${i + 1}`,
-      color: COLORS[i % COLORS.length],
+      color,
+      part,
       clicks: [],
       guess: 'auto',
       shapes: plain ? [shape] : [],
       items: i ? [] : mask.items,
       layers: plain
         ? { ...blank, shapes: cell }
-        : { ...blank, auto: cell.map((v, k) => (v && isFilled(mask.layers, k) ? 1 : 0)) }
+        : { ...blank, edits: cell.map((v, k) => (v && isFilled(mask.layers, k) ? ADD : KEEP)) }
     }
   })
   const usable = parts.filter((p) => cornersOf([p]))

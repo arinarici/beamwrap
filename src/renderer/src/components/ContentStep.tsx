@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
-import { FONTS, rowsOf } from '../../../shared/content'
+import { FONTS, isSurfaceEffect, reliefOf, rowsOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll } from '../../../shared/content'
 import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
-import { addItem, patchItem, pickMask, placePicture, playAll, set, splitMask, useStore } from '../store'
+import { addItem, mergeParts, patchItem, pickMask, placePicture, playAll, set, splitMask, useStore } from '../store'
 import { t } from '../strings'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
+import { ReliefView } from './ReliefView'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { Slider } from './Slider'
 import { Timeline } from './Timeline'
@@ -32,6 +33,9 @@ export function ContentStep(): React.JSX.Element {
             label={t.content.splitHint}
             className="title-button"
             options={[
+              ...(mask.part
+                ? [{ label: t.content.mergeParts(mask.part.name), icon: 'merge' as const, onPick: () => mergeParts(mask.id) }]
+                : []),
               split(t.content.splits.columns2, 'columns2', 2, 1),
               split(t.content.splits.rows2, 'rows2', 1, 2),
               split(t.content.splits.columns3, 'columns3', 3, 1),
@@ -78,7 +82,7 @@ function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
         )}
         {item ? (
           <section className="group">
-            <ContentEditor item={item} />
+            <ContentEditor item={item} maskId={mask.id} />
           </section>
         ) : adding !== null || !mask.items.length ? (
           <Gallery adding={mask.items.length ? adding : null} />
@@ -129,12 +133,12 @@ function Gallery({ adding }: { adding: number | 'top' | null }): React.JSX.Eleme
   )
 }
 
-function ContentEditor({ item }: { item: Item }): React.JSX.Element {
+function ContentEditor({ item, maskId }: { item: Item; maskId: string }): React.JSX.Element {
   const c = item.content
   const edit = (key: string | null, patch: Partial<Content>): void =>
     patchItem(item.id, key, { content: { ...c, ...patch } as Content })
-  const slider = (key: 'speed' | 'intensity' | 'size', value: number): React.JSX.Element => (
-    <Slider label={t.content[key]} value={value} min={0} max={100} unit="" onChange={(v) => edit(key, { [key]: v })} />
+  const slider = (key: 'speed' | 'intensity' | 'size' | 'relief', value: number, label = t.content[key]): React.JSX.Element => (
+    <Slider label={label} value={value} min={0} max={100} unit="" onChange={(v) => edit(key, { [key]: v })} />
   )
   if (c.kind === 'color') return <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
   if (c.kind === 'effect')
@@ -145,11 +149,18 @@ function ContentEditor({ item }: { item: Item }): React.JSX.Element {
         {slider('speed', c.speed)}
         {slider('intensity', c.intensity)}
         {slider('size', c.size)}
+        {slider('relief', reliefOf(c), isSurfaceEffect(c.effect) ? t.content.relief : t.content.follow)}
+        {usesRelief(c) && <ReliefView maskId={maskId} />}
         <h2>{t.content.otherEffect}</h2>
         <EffectTiles
           current={c.effect}
           onPick={(effect) =>
-            edit(null, { effect, color: c.color === EFFECT_COLOR[c.effect] ? EFFECT_COLOR[effect] : c.color })
+            edit(null, {
+              effect,
+              color: c.color === EFFECT_COLOR[c.effect] ? EFFECT_COLOR[effect] : c.color,
+              // The slider means something else on the other kind of effect.
+              relief: isSurfaceEffect(effect) === isSurfaceEffect(c.effect) ? c.relief : undefined
+            })
           }
         />
       </>

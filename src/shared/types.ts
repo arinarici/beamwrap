@@ -1,5 +1,7 @@
 import type { Item } from './content'
 import type { Quad } from './geometry'
+import type { ModelName } from './models'
+import type { Relief } from './relief'
 import type { Shape } from './shape'
 import type { PointId, Size, Surface } from './surface'
 
@@ -12,6 +14,17 @@ export interface Click {
 
 /** Which of the AI's three guesses to use. */
 export type GuessSize = 'auto' | 'small' | 'medium' | 'large'
+
+/** What a split-off mask was part of, so that the parts can become one again. */
+export interface Part {
+  of: string
+  name: string
+  color: string
+  /** The outline before the split, when it was a plain four-cornered shape. */
+  outline: Shape | null
+  /** Set when a part was split again. */
+  parent: Part | null
+}
 
 export interface MaskInfo {
   id: string
@@ -29,6 +42,7 @@ export interface MaskInfo {
   own: Surface | null
   /** What it shows, in order. Empty shows the mask's color. */
   items: Item[]
+  part: Part | null
 }
 
 export interface SceneMask extends MaskInfo {
@@ -59,6 +73,7 @@ export type ToOutput =
   | { type: 'photo'; data: Uint8Array | null }
   | { type: 'mask'; id: string; width: number; height: number; distance: Float32Array }
   | { type: 'image'; id: string; data: Uint8Array }
+  | { type: 'relief'; id: string; relief: Relief }
   | { type: 'scene'; scene: Scene }
 
 /** Projector to control panel. */
@@ -109,9 +124,10 @@ export interface Api {
   readPhoto(file: File): Promise<LoadedPhoto>
   chooseVideo(): Promise<ChosenVideo | null>
   videoFile(file: File): ChosenVideo
-  modelStatus(): Promise<ModelStatus>
-  downloadModel(): Promise<void>
-  onModelStatus(fn: (s: ModelStatus) => void): () => void
+  modelStatus(name: ModelName): Promise<ModelStatus>
+  /** Resolves when it has ended, well or not. The status tells which. */
+  downloadModel(name: ModelName): Promise<void>
+  onModelStatus(fn: (s: { name: ModelName; status: ModelStatus }) => void): () => void
   openProject(): Promise<{ name: string; text: string } | null>
   /** Resolves to the file name, or null when cancelled. */
   saveProject(text: string, saveAs: boolean): Promise<string | null>

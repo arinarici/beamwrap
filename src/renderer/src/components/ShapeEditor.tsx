@@ -154,7 +154,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       if (arrow) {
         const step = e.shiftKey ? 10 : 1
         if (!nudge({ x: arrow.x * step, y: arrow.y * step })) return
-      } else if (e.key === 'Escape') set({ draft: [], picked: null })
+      } else if (e.key === 'Escape') set(draft.length ? { draft: [] } : { tool: null })
       else if (e.key === 'Enter' && draft.length) closeDraft()
       else if (e.key === 'Backspace' || e.key === 'Delete') {
         commit()

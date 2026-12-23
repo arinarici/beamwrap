@@ -5,57 +5,60 @@ import { dirname, join, normalize, sep } from 'node:path'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { app, net } from 'electron'
-import { SEGMENT_MODEL } from '../shared/models'
+import { MODELS } from '../shared/models'
+import type { ModelName } from '../shared/models'
 import type { ModelStatus } from '../shared/types'
 
 const root = (): string => join(app.getPath('userData'), 'models')
-const local = (path: string): string => join(root(), SEGMENT_MODEL.id, path)
+const local = (name: ModelName, path: string): string => join(root(), MODELS[name].id, path)
 
-let current: ModelStatus = { state: 'missing' }
-let running: Promise<void> | null = null
+const current: Record<ModelName, ModelStatus> = { segment: { state: 'missing' }, depth: { state: 'missing' } }
+const running = new Map<ModelName, Promise<void>>()
 
-async function isPresent(file: { path: string; size?: number }): Promise<boolean> {
+async function isPresent(name: ModelName, file: { path: string; size?: number }): Promise<boolean> {
   try {
-    const info = await stat(local(file.path))
+    const info = await stat(local(name, file.path))
     return file.size === undefined ? info.size > 0 : info.size === file.size
   } catch {
     return false
   }
 }
 
-export async function modelStatus(): Promise<ModelStatus> {
-  if (current.state === 'downloading') return current
-  const present = await Promise.all(SEGMENT_MODEL.files.map(isPresent))
-  if (present.every(Boolean)) current = { state: 'ready' }
-  else if (current.state === 'ready') current = { state: 'missing' }
-  return current
+export async function modelStatus(name: ModelName): Promise<ModelStatus> {
+  if (running.has(name)) return current[name]
+  const present = await Promise.all(MODELS[name].files.map((f) => isPresent(name, f)))
+  if (present.every(Boolean)) current[name] = { state: 'ready' }
+  else if (current[name].state === 'ready') current[name] = { state: 'missing' }
+  return current[name]
 }
 
-export function downloadModel(notify: (s: ModelStatus) => void): Promise<void> {
-  running ??= download((s) => {
-    current = s
-    notify(s)
-  }).finally(() => {
-    running = null
-  })
-  return running
+export function downloadModel(name: ModelName, notify: (s: ModelStatus) => void): Promise<void> {
+  const going =
+    running.get(name) ??
+    download(name, (s) => {
+      current[name] = s
+      notify(s)
+    }).finally(() => running.delete(name))
+  running.set(name, going)
+  return going
 }
 
-async function download(set: (s: ModelStatus) => void): Promise<void> {
-  const total = SEGMENT_MODEL.files.reduce((sum, f) => sum + (f.size ?? 0), 0)
+async function download(name: ModelName, set: (s: ModelStatus) => void): Promise<void> {
+  const { id, revision, files } = MODELS[name]
+  const total = files.reduce((sum, f) => sum + (f.size ?? 0), 0)
   let received = 0
   let lastNotice = 0
   set({ state: 'downloading', received, total })
   try {
-    for (const file of SEGMENT_MODEL.files) {
-      if (await isPresent(file)) {
+    for (const file of files) {
+      if (await isPresent(name, file)) {
         received += file.size ?? 0
         continue
       }
-      const target = local(file.path)
+      const target = local(name, file.path)
       const partial = `${target}.part`
       await mkdir(dirname(target), { recursive: true })
-      const url = `https://huggingface.co/${SEGMENT_MODEL.id}/resolve/${SEGMENT_MODEL.revision}/${file.path}`
+      const url = `https://huggingface.co/${id}/resolve/${revision}/${file.path}`
       const response = await net.fetch(url)
       if (!response.ok || !response.body) throw new Error(`Server answered ${response.status}`)
       const hash = createHash('sha256')

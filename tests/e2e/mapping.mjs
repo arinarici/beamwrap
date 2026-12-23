@@ -24,8 +24,9 @@ await new Session().run(async (s) => {
   s.ok('photo opens')
 
   await page.waitForFunction(() => ![...document.querySelectorAll('.tool')].some((b) => b.disabled), null, { timeout: 180000 })
+  await page.locator('.model-bar').waitFor({ state: 'detached', timeout: 180000 })
   if (!existsSync(cache)) cpSync(join(s.userData, 'models'), cache, { recursive: true })
-  s.ok('model is downloaded')
+  s.ok('models are downloaded')
 
   await s.clickPhoto(600, 940)
   await page.waitForTimeout(200)
@@ -85,6 +86,28 @@ await new Session().run(async (s) => {
   await page.waitForTimeout(100)
   assert.deepEqual(await outline(), drawn)
   s.ok('the pen draws curves, undo takes back one point, Backspace deletes the shape')
+
+  await page.keyboard.press('Escape')
+  await page.locator('.shape-editor').waitFor({ state: 'detached' })
+  await s.clickPhoto(600, 940)
+  await page.waitForTimeout(100)
+  assert.equal(await page.locator('.mask-list li.active').innerText(), 'Mask 1')
+  assert.equal((await s.save()).masks[0].clicks.length, 2, 'a click without a tool changed the mask')
+  await page.mouse.dblclick(...(await s.onPhoto(1230, 900)))
+  await page.locator('.shape-editor').waitFor()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await page.locator('.shape-editor').waitFor({ state: 'detached' })
+  s.ok('Esc and Done leave shape editing, clicks then pick a mask, a double click edits again')
+
+  const apart = (await s.save()).masks
+  await page.getByRole('button', { name: 'Make this mask and another one into a single mask' }).click()
+  await page.getByRole('menuitemradio', { name: 'Mask 1' }).click()
+  await page.waitForTimeout(300)
+  assert.deepEqual((await s.save()).masks.map((m) => m.name), ['Mask 2'])
+  await s.menu('Undo')
+  await page.waitForTimeout(200)
+  assert.deepEqual((await s.save()).masks, apart)
+  s.ok('two masks merge into one, and one undo takes them apart again')
 
   await page.getByRole('button', { name: 'Next: align it' }).click()
   const projector = await s.openPreview()

@@ -5,13 +5,15 @@ import { ADD, ERASE, paintStroke } from '../../../shared/mask'
 import type { Surface } from '../../../shared/surface'
 import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
+import type { Mask } from '../lib/project'
 import {
-  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, goTo, editLayers, patchMask, removeMask, set,
+  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, goTo, editLayers, patchMask, mergeMasks, removeMask, set,
   setGuess, useStore, warmUp
 } from '../store'
 import type { Tool } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
+import { Popover } from './Popover'
 import { SceneCanvas } from './SceneCanvas'
 import { ShapeEditor } from './ShapeEditor'
 import { Slider } from './Slider'
@@ -21,10 +23,20 @@ const TOOLS: Tool[] = ['add', 'remove', 'brush', 'erase', 'shape']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
 
 export function MaskStep(): React.JSX.Element {
-  const { model, tool, busy, doc, activeMaskId, draft } = useStore()
+  const { models, tool, busy, doc, activeMaskId, draft } = useStore()
   const hasShape = doc.masks.some((m) => m.id === activeMaskId && m.shapes.length > 0)
-  const hint = tool === 'shape' && hasShape && !draft.length ? t.toolHints.shapeEdit : t.toolHints[tool]
+  const model = models.segment
+  const editing = tool === 'shape' && hasShape && !draft.length
+  const hint = editing ? t.toolHints.shapeEdit : t.toolHints[tool ?? 'none']
   useEffect(warmUp, [model.state])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      // The shape tool has its own use for Esc: it drops a half-drawn outline first.
+      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement) && useStore.getState().tool !== 'shape') set({ tool: null })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <main className="workspace">
       <section className="stage-column">
@@ -42,9 +54,16 @@ export function MaskStep(): React.JSX.Element {
             </button>
           ))}
         </div>
-        <p className="hint" role="status">
-          {busy ? t.mask[busy] : model.state !== 'ready' && (tool === 'add' || tool === 'remove') ? t.model.waiting : hint}
-        </p>
+        <div className="hint-row">
+          <p className="hint" role="status">
+            {busy ? t.mask[busy] : model.state !== 'ready' && (tool === 'add' || tool === 'remove') ? t.model.waiting : hint}
+          </p>
+          {editing && (
+            <button className="title-button primary" onClick={() => set({ tool: null })}>
+              {t.mask.done}
+            </button>
+          )}
+        </div>
         <MaskCanvas />
       </section>
       <MaskPanel />
@@ -130,8 +149,20 @@ function MaskCanvas(): React.JSX.Element {
     return () => el.removeEventListener('wheel', handler)
   }, [])
 
+  const maskAt = (p: Pt): Mask | undefined =>
+    doc.masks.findLast((m) => {
+      const { data } = distanceField(m.layers)
+      const [x, y] = [Math.floor(p.x), Math.floor(p.y)]
+      return m.visible && x >= 0 && y >= 0 && x < photo.width && y < photo.height && data[y * photo.width + x] <= m.grow
+    })
+
   const onPointerDown = (e: React.PointerEvent): void => {
     const p = toPhoto(e)
+    if (!tool) {
+      const hit = maskAt(p)
+      if (hit) set({ activeMaskId: hit.id })
+      return
+    }
     if (tool === 'add' || tool === 'remove') {
       const opposite = e.button === 2 || e.altKey
       clickPhoto({ ...p, add: (tool === 'add') !== opposite })
@@ -168,13 +199,14 @@ function MaskCanvas(): React.JSX.Element {
       <div className="viewport" ref={viewport}>
         <div
           ref={surfaceEl}
-          className={`mask-surface tool-${tool}${busy ? ' busy' : ''}`}
+          className={`mask-surface tool-${tool ?? 'none'}${busy ? ' busy' : ''}`}
           style={shown}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={finishStroke}
           onPointerCancel={() => setStroke(null)}
           onPointerLeave={() => setCursor(null)}
+          onDoubleClick={(e) => !tool && maskAt(toPhoto(e))?.shapes.length && set({ tool: 'shape' })}
           onContextMenu={(e) => e.preventDefault()}
         >
           <SceneCanvas
@@ -251,7 +283,13 @@ function MaskPanel(): React.JSX.Element {
             </li>
           ))}
         </ul>
-        <button className="wide" onClick={addMask}>
+        <button
+          className="wide"
+          onClick={() => {
+            addMask()
+            if (!tool) set({ tool: 'add' })
+          }}
+        >
           <Icon name="add" />
           {t.mask.add}
         </button>
@@ -324,6 +362,18 @@ function MaskPanel(): React.JSX.Element {
             )}
             <Slider label={t.mask.grow} value={active.grow} min={-40} max={40} onChange={(v) => patchMask(active.id, 'grow', { grow: v })} />
             <Slider label={t.mask.feather} value={active.feather} min={0} max={80} onChange={(v) => patchMask(active.id, 'feather', { feather: v })} />
+            {doc.masks.length > 1 && (
+              <Popover
+                label={t.mask.mergeHint}
+                className="wide"
+                options={doc.masks
+                  .filter((m) => m !== active)
+                  .map((m) => ({ label: m.name, icon: 'merge', onPick: () => mergeMasks(active.id, m.id) }))}
+              >
+                <Icon name="merge" />
+                {t.mask.merge}
+              </Popover>
+            )}
             <button className="wide quiet" onClick={() => clearMask(active.id)}>
               {t.mask.clear}
             </button>

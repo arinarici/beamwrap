@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { EFFECTS } from '../../../shared/content'
+import { EFFECTS, isSurfaceEffect } from '../../../shared/content'
 import type { Content, EffectId } from '../../../shared/content'
 import { EFFECT_COLOR } from '../lib/effects'
 import { SceneRenderer } from '../lib/gl'
@@ -48,15 +48,22 @@ export function EffectTiles({ current, onPick }: { current?: EffectId; onPick: (
     }
   }, [])
 
-  return (
+  const tiles = (surface: boolean): React.JSX.Element => (
     <div className="tiles">
-      <div className="tiles-canvas" ref={host} />
-      {EFFECTS.map((e) => (
+      {EFFECTS.filter((e) => isSurfaceEffect(e) === surface).map((e) => (
         <button key={e} className="tile" aria-pressed={e === current} onClick={() => onPick(e)}>
           <i data-effect={e} />
           {t.effects[e]}
         </button>
       ))}
+    </div>
+  )
+  return (
+    <div className="effects">
+      <div className="tiles-canvas" ref={host} />
+      {tiles(false)}
+      <h2>{t.content.surfaceEffects}</h2>
+      {tiles(true)}
     </div>
   )
 }

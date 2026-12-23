@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import type { Relief } from '../../shared/relief'
 import { surfaceLines, surfacePoints } from '../../shared/surface'
 import type { Size } from '../../shared/surface'
 import type { Scene } from '../../shared/types'
@@ -17,6 +18,7 @@ function Output(): React.JSX.Element {
   const [photo, setPhoto] = useState<ImageBitmap | null>(null)
   const [fields, setFields] = useState(new Map<string, DistanceField>())
   const [images, setImages] = useState(new Map<string, ImageBitmap>())
+  const [reliefs, setReliefs] = useState(new Map<string, Relief>())
   const [size, setSize] = useState(viewSize)
 
   useEffect(() => {
@@ -25,12 +27,14 @@ function Output(): React.JSX.Element {
       if (m.type === 'scene') setScene(m.scene)
       else if (m.type === 'image')
         void decodeImage(m.data).then((b) => setImages((i) => new Map(i).set(m.id, b)))
+      else if (m.type === 'relief') setReliefs((r) => new Map(r).set(m.id, m.relief))
       else if (m.type === 'mask')
         setFields((f) => new Map(f).set(m.id, { width: m.width, height: m.height, data: m.distance }))
       else {
         const mine = ++latest
         setPhoto(null)
         setFields(new Map())
+        setReliefs(new Map())
         if (m.data)
           void createImageBitmap(new Blob([m.data as BlobPart])).then((b) => mine === latest && setPhoto(b))
       }
@@ -64,6 +68,7 @@ function Output(): React.JSX.Element {
         photo={photo}
         fields={fields}
         images={images}
+        reliefs={reliefs}
         upcoming={allItems(scene)}
         items={(now) => projectorItems(scene, now)}
         animated={isAnimated(scene)}

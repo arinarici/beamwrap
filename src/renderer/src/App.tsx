@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { LoadedPhoto, MenuCommand } from '../../shared/types'
+import { MODEL_NAMES } from '../../shared/models'
+import type { ModelName } from '../../shared/models'
+import type { LoadedPhoto, MenuCommand, ModelStatus } from '../../shared/types'
 import { AlignStep } from './components/AlignStep'
 import { ContentStep } from './components/ContentStep'
 import { Icon } from './components/Icon'
@@ -8,6 +10,7 @@ import { PhotoStep } from './components/PhotoStep'
 import { decodePhoto } from './lib/photo'
 import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
+import { connectReliefs } from './lib/reliefs'
 import { connectOutput } from './lib/sync'
 import { goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
@@ -15,6 +18,14 @@ import { t } from './strings'
 
 const get = useStore.getState
 const STEPS: Step[] = ['photo', 'mask', 'align', 'content']
+
+const setModel = (name: ModelName, status: ModelStatus): void => set({ models: { ...get().models, [name]: status } })
+
+/** Downloads whatever is not on this Mac yet, one after the other. */
+async function fetchModels(): Promise<void> {
+  for (const name of MODEL_NAMES) setModel(name, await window.api.modelStatus(name))
+  for (const name of MODEL_NAMES) if (get().models[name].state !== 'ready') await window.api.downloadModel(name)
+}
 
 async function mayDiscard(): Promise<boolean> {
   const { doc, savedDoc } = get()
@@ -106,14 +117,12 @@ export function App(): React.JSX.Element {
     const off = [
       window.api.onMenu((c) => void runCommand(c)),
       window.api.onOutputStatus(setOutput),
-      window.api.onModelStatus((model) => set({ model })),
-      connectOutput(handleKey)
+      window.api.onModelStatus(({ name, status }) => setModel(name, status)),
+      connectOutput(handleKey),
+      connectReliefs()
     ]
     void window.api.outputStatus().then(setOutput)
-    void window.api.modelStatus().then((model) => {
-      set({ model })
-      if (model.state === 'missing') void window.api.downloadModel()
-    })
+    void fetchModels()
     void window.api
       .loadAutosave()
       .then(async (text) => text && loadDoc(await deserialize(text), null, false))
@@ -239,19 +248,22 @@ export function App(): React.JSX.Element {
 }
 
 function ModelBar(): React.JSX.Element | null {
-  const model = useStore((s) => s.model)
+  const models = useStore((s) => s.models)
+  const name = MODEL_NAMES.find((n) => models[n].state === 'downloading' || models[n].state === 'error')
+  const model = name && models[name]
+  if (!model) return null
   if (model.state === 'error')
     return (
       <div className="model-bar failed" role="alert">
-        <span>{t.model.failed}</span>
-        <button onClick={() => void window.api.downloadModel()}>{t.model.retry}</button>
+        <span>{t.model.failed[name]}</span>
+        <button onClick={() => void fetchModels()}>{t.model.retry}</button>
       </div>
     )
   if (model.state !== 'downloading') return null
   const mb = (n: number): number => Math.round(n / 1e6)
   return (
     <div className="model-bar" role="status">
-      <span>{t.model.downloading}</span>
+      <span>{t.model.downloading[name]}</span>
       <progress max={model.total} value={model.received} />
       <span className="numbers">{t.model.progress(mb(model.received), mb(model.total))}</span>
     </div>

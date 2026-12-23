@@ -1,3 +1,4 @@
+import type { Relief } from '../../../shared/relief'
 import { currentScene, distanceField, dragPoint, set, useStore } from '../store'
 import type { DistanceField } from './gl'
 import type { Photo } from './photo'
@@ -7,6 +8,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
   let photo: Photo | null | undefined
   let masks = new Map<string, DistanceField>()
   let images = new Map<string, Photo>()
+  let reliefs = new Map<string, Relief>()
   let live = false
   let frame = 0
 
@@ -30,6 +32,9 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     for (const [id, image] of pictures)
       if (images.get(id) !== image) window.api.sendToOutput({ type: 'image', id, data: image.data })
     images = pictures
+    for (const [id, relief] of state.reliefs)
+      if (reliefs.get(id) !== relief) window.api.sendToOutput({ type: 'relief', id, relief })
+    reliefs = state.reliefs
     window.api.sendToOutput({ type: 'scene', scene: currentScene(state) })
   }
   const schedule = (): void => {
@@ -45,6 +50,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
       photo = undefined
       masks = new Map()
       images = new Map()
+      reliefs = new Map()
       live = true
       schedule()
     } else if (m.type === 'select') set({ selected: m.id })

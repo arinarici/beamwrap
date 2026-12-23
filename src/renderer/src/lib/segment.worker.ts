@@ -1,20 +1,7 @@
-import { AutoProcessor, RawImage, SamModel, Tensor, env } from '@huggingface/transformers'
-import mjsUrl from '../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import wasmUrl from '../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
-import { SEGMENT_MODEL } from '../../../shared/models'
+import { AutoProcessor, RawImage, SamModel, Tensor } from '@huggingface/transformers'
+import { MODELS } from '../../../shared/models'
 import type { Click } from '../../../shared/types'
-
-// Everything comes from this machine: the runtime from the app bundle, the
-// model from the folder the app downloaded it to.
-env.allowRemoteModels = false
-env.allowLocalModels = true
-env.localModelPath = 'models://local/'
-env.useBrowserCache = false
-env.useWasmCache = false
-env.backends.onnx.wasm!.wasmPaths = {
-  mjs: new URL(mjsUrl, self.location.href).href,
-  wasm: new URL(wasmUrl, self.location.href).href
-}
+import { onBestDevice } from './onnx'
 
 export type SegmentRequest =
   | { type: 'photo'; pixels: Uint8ClampedArray; width: number; height: number }
@@ -29,18 +16,16 @@ export type SegmentReply =
 let engine: Promise<{ model: any; processor: any }> | null = null
 let encoded: { embeddings: any; original: any; reshaped: any } | null = null
 
-async function loadModel(): Promise<any> {
-  const load = (device: 'webgpu' | 'wasm'): Promise<any> =>
-    SamModel.from_pretrained(SEGMENT_MODEL.id, {
+const loadModel = (): Promise<any> =>
+  onBestDevice((device) =>
+    SamModel.from_pretrained(MODELS.segment.id, {
       dtype: 'fp32',
       device: { vision_encoder: device, prompt_encoder_mask_decoder: 'wasm' }
     })
-  if (!('gpu' in navigator)) return load('wasm')
-  return load('webgpu').catch(() => load('wasm'))
-}
+  )
 
 function start(): Promise<{ model: any; processor: any }> {
-  engine ??= Promise.all([loadModel(), AutoProcessor.from_pretrained(SEGMENT_MODEL.id)]).then(([model, processor]) => ({
+  engine ??= Promise.all([loadModel(), AutoProcessor.from_pretrained(MODELS.segment.id)]).then(([model, processor]) => ({
     model,
     processor
   }))

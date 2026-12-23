@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Item } from '../../../shared/content'
+import type { Relief } from '../../../shared/relief'
 import type { Size } from '../../../shared/surface'
 import { SceneRenderer } from '../lib/gl'
 import type { DistanceField, DrawItem } from '../lib/gl'
@@ -10,6 +11,7 @@ interface Props {
   photo: ImageBitmap | null
   fields: Map<string, DistanceField>
   images?: Map<string, ImageBitmap>
+  reliefs?: Map<string, Relief>
   /** Items to load ahead of time. */
   upcoming?: Item[]
   /** What to draw at clock time `now`, in seconds. */
@@ -19,6 +21,7 @@ interface Props {
 }
 
 const NO_IMAGES = new Map<string, ImageBitmap>()
+const NO_RELIEFS = new Map<string, Relief>()
 const NO_ITEMS: Item[] = []
 
 export function SceneCanvas(props: Props): React.JSX.Element {
@@ -43,11 +46,12 @@ export function SceneCanvas(props: Props): React.JSX.Element {
   const paint = (): void => {
     const r = renderer.current
     if (!r) return
-    const { size, photoSize, photo, fields, images = NO_IMAGES, upcoming = NO_ITEMS, items } = latest.current
+    const { size, photoSize, photo, fields, images = NO_IMAGES, reliefs = NO_RELIEFS, upcoming = NO_ITEMS, items } = latest.current
     const now = Date.now() / 1000
     r.setPhoto(photo)
     r.setMasks(fields)
     r.setImages(images)
+    r.setReliefs(reliefs)
     r.pool.sync(upcoming)
     r.draw(size, photoSize, items(now), now)
   }
