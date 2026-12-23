@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { FONTS, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
+import { COLORS, FONTS, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
+import { sourceOf } from '../../../shared/shader'
+import type { ParamValue } from '../../../shared/shader'
 import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
+import { keepShader, paramLabel } from '../lib/shaders'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
-  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placePicture, playAll,
+  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placePicture, playAll, putShader,
   set, splitMask, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
@@ -20,6 +23,7 @@ import { MaskList } from './MaskList'
 import { Popover } from './Popover'
 import { ReliefView } from './ReliefView'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
+import { ShaderDialog } from './ShaderDialog'
 import { Slider } from './Slider'
 import { Timeline, contentName } from './Timeline'
 
@@ -46,6 +50,7 @@ export function ContentStep(): React.JSX.Element {
         <Timeline owner={owner} />
       </section>
       <ContentPanel owner={owner} />
+      <ShaderDialog />
     </main>
   )
 }
@@ -205,8 +210,7 @@ function Gallery({ adding, group, copy }: {
           {t.content.color}
         </button>
       </div>
-      <h2>{t.content.effects}</h2>
-      <EffectTiles onPick={(e) => addItem(newEffect(e))} />
+      <EffectTiles onPick={(e) => addItem(newEffect(e))} onPickShader={(shader) => putShader(shader, null)} />
       {adding !== null && (
         <button className="wide quiet" onClick={() => set({ adding: null })}>
           {t.content.cancel}
@@ -238,7 +242,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
   if (c.kind === 'effect')
     return (
       <>
-        <h2>{contentName(c)}</h2>
+        <h2>{contentName(c, {})}</h2>
         {c.mix === undefined ? (
           <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
         ) : (
@@ -261,6 +265,8 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         )}
         <EffectTiles
           current={c.mix === undefined ? c.effect : undefined}
+          replaces={item.id}
+          onPickShader={(shader) => putShader(shader, item.id)}
           onPick={(effect) =>
             edit(null, {
               effect,
@@ -270,6 +276,25 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
               relief: isSurfaceEffect(effect) === isSurfaceEffect(c.effect) ? c.relief : undefined
             })
           }
+        />
+      </>
+    )
+  if (c.kind === 'shader')
+    return (
+      <>
+        <ShaderEditor content={c} edit={edit}>
+          {slider('speed', c.speed)}
+          {slider('intensity', c.intensity)}
+          {slider('size', c.size)}
+        </ShaderEditor>
+        {slider('relief', c.relief, t.content.follow)}
+        {usesRelief(c) && <ReliefView maskId={maskId} />}
+        <h2>{t.content.otherEffect}</h2>
+        <EffectTiles
+          current={c.shaderId}
+          replaces={item.id}
+          onPick={(effect) => edit(null, { ...newEffect(effect), speed: c.speed, intensity: c.intensity, size: c.size })}
+          onPickShader={(shader) => putShader(shader, item.id)}
         />
       </>
     )
@@ -338,6 +363,68 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
   )
 }
 
+/** The controls of a pasted shader: the usual ones, then those found in its code. */
+function ShaderEditor({ content: c, edit, children }: {
+  content: Extract<Content, { kind: 'shader' }>
+  edit: (key: string | null, patch: Partial<Content>) => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  const shader = useStore((s) => s.doc.shaders[c.shaderId])
+  const isKept = useStore((s) => s.shaders.some((o) => o.id === c.shaderId))
+  const source = shader && sourceOf(shader)
+  const put = (key: string, value: ParamValue): void => edit(`value-${key}`, { values: { ...c.values, [key]: value } })
+  return (
+    <>
+      <h2>{shader?.name}</h2>
+      {!source?.usesColor && (
+        <Choice<'own' | 'mine'>
+          label={t.shader.colors}
+          options={['own', 'mine']}
+          names={t.shader.whoseColors}
+          value={c.color === null ? 'own' : 'mine'}
+          onChange={(v) => edit(null, { color: v === 'own' ? null : COLORS[0] })}
+        />
+      )}
+      {c.color !== null && <ColorField value={c.color} onChange={(color) => edit('color', { color })} />}
+      {children}
+      {source?.params.map((p) => {
+        const set = c.values[p.key]
+        const value = typeof set === typeof p.start ? set : p.start
+        if (p.type === 'color') return <ColorField key={p.key} label={paramLabel(p)} value={value as string} onChange={(v) => put(p.key, v)} />
+        if (p.type === 'switch')
+          return (
+            <Choice<'off' | 'on'>
+              key={p.key}
+              label={paramLabel(p)}
+              options={['off', 'on']}
+              names={t.shader.switches}
+              value={value ? 'on' : 'off'}
+              onChange={(v) => put(p.key, v === 'on')}
+            />
+          )
+        const step = p.whole ? 1 : 10 ** Math.floor(Math.log10((p.max - p.min) / 50))
+        return (
+          <Slider key={p.key} label={paramLabel(p)} value={value as number} min={p.min} max={p.max} step={step} unit="" onChange={(v) => put(p.key, v)} />
+        )
+      })}
+      {Object.keys(c.values).length > 0 && (
+        <button className="wide" onClick={() => edit(null, { values: {} })}>
+          {t.shader.reset}
+        </button>
+      )}
+      <button className="wide" onClick={() => set({ shaderDraft: { code: shader?.code ?? '', shader, replaces: null } })}>
+        <Icon name="code" />
+        {t.shader.edit}
+      </button>
+      {shader && !isKept && (
+        <button className="wide" onClick={() => keepShader(shader)}>
+          {t.shader.keep}
+        </button>
+      )}
+    </>
+  )
+}
+
 /** Projects remember where a video is, not the video itself. Says so when it has moved. */
 function VideoCheck({ path }: { path: string }): React.JSX.Element | null {
   const [missing, setMissing] = useState(false)
@@ -356,10 +443,10 @@ function VideoCheck({ path }: { path: string }): React.JSX.Element | null {
   ) : null
 }
 
-function ColorField({ value, onChange }: { value: string; onChange: (color: string) => void }): React.JSX.Element {
+function ColorField({ label = t.content.color, value, onChange }: { label?: string; value: string; onChange: (color: string) => void }): React.JSX.Element {
   return (
     <label className="field color-field">
-      <span>{t.content.color}</span>
+      <span>{label}</span>
       <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   )

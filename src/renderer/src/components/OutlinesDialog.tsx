@@ -45,7 +45,7 @@ export function OutlinesDialog({ onClose }: { onClose: () => void }): React.JSX.
   }
 
   return (
-    <dialog ref={dialog} className="outlines-dialog" aria-labelledby="outlines-title" onClose={onClose}>
+    <dialog ref={dialog} className="big-dialog outlines-dialog" aria-labelledby="outlines-title" onClose={onClose}>
       <header>
         <h1 id="outlines-title">{t.svg.title}</h1>
         <button className="icon-button" aria-label={t.svg.close} title={t.svg.close} onClick={onClose}>

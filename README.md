@@ -27,6 +27,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | --- | --- |
 | ![Contour lines on a guitar, with its depth map](docs/screenshots/10-surface.png) | ![Contour lines on the projector](docs/screenshots/11-projector-surface.png) |
 
+| Make effects of your own | Change them with sliders |
+| --- | --- |
+| ![Code from an AI, pasted and running](docs/screenshots/16-own-effect.png) | ![An own effect on a mask, with the sliders found in its code](docs/screenshots/17-own-sliders.png) |
+
 | Projector, Align mode | Projector, Show mode |
 | --- | --- |
 | ![Photo, outlines and points on the projector](docs/screenshots/4-projector-align.png) | ![Only the masks are lit](docs/screenshots/5-projector-show.png) |
@@ -53,8 +57,9 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    - Object in front of the wall? Under *What to align*, set its mask to *On its own* and it gets
      corners of its own. Every mask can move with everything, with another mask, or on its own, and
      the masks that move together are outlined. A mask you draw on an object joins that object.
-5. **Content.** Choose what each mask shows: one of 18 moving effects, an image, a video, text or a
-   plain color. You can also drop an image or video onto the window. Everything takes on the
+5. **Content.** Choose what each mask shows: one of 18 moving effects, [one of your
+   own](#your-own-effects), an image, a video, text or a plain color. You can also drop an image or
+   video onto the window. Everything takes on the
    surface's perspective by itself.
    - *Move, resize and turn.* Drag an image or video in the preview to move it, drag a corner or
      scroll to resize it, drag the round handle to turn it. It snaps to the middle and the edges of the
@@ -74,6 +79,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
      them, photographed large and evenly lit; on a flat wall there is little to follow.
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
+
+Videos: MP4, MOV and WebM, up to what your Mac can decode (H.264 is the safe choice; ProRes does not
+play). They loop, without sound. A project remembers where a video is rather than copying it, so
+keep the file in place. Images are stored in the project.
 
 ### Many objects at once
 
@@ -100,9 +109,30 @@ Things that stand far in front of the shelf land slightly off, because the photo
 them from different spots. Take the photo from right beside the projector's lens, or set those masks to
 *On its own* in *Align*.
 
-Videos: MP4, MOV and WebM, up to what your Mac can decode (H.264 is the safe choice; ProRes does not
-play). They loop, without sound. A project remembers where a video is rather than copying it, so
-keep the file in place. Images are stored in the project.
+### Your own effects
+
+Effects are small programs called shaders. Any AI that writes code can make one, and the app turns it into
+an effect with sliders:
+
+1. In *Content*, choose *My effects* → *Add your own…*. Say what you want, press *Copy request* and paste
+   the request into the AI of your choice.
+2. Paste its answer back. The effect runs right there, and the app lists the sliders it found in the code.
+   If the code has a mistake, *Copy this for the AI* tells the AI what to fix.
+3. Give it a name and add it.
+
+Every effect gets *Speed*, *Intensity*, *Size* and *Follow the surface*, like the built-in ones, and a color
+of your choice. Numbers, switches and colors in the code become controls of their own.
+
+Code from elsewhere works too: Shadertoy, three.js (`ShaderMaterial`), ISF and plain GLSL. Paste it, drop a
+`.glsl`, `.frag` or `.fs` file onto the window, or press Cmd+V. Two things do not carry over: shaders that
+need pictures get random dots instead, and of shaders in several passes only the first one runs. Mind the
+license of code you did not write.
+
+The app tries every effect before it adds it. One that would freeze the projector is turned away, and a
+heavy one comes with a warning.
+
+*My effects* is there in every project on this Mac. A project also carries the ones it shows, so it looks the
+same on another Mac; *Keep in My effects* adds them to the list there.
 
 ### Keys
 
@@ -123,7 +153,7 @@ keep the file in place. Images are stored in the project.
 | Option-drag a curve handle | Move it without the opposite one |
 | Esc on the projector | Stop projecting |
 | Cmd+Z / Shift+Cmd+Z | Undo / redo |
-| Cmd+V | Make masks from a copied SVG |
+| Cmd+V | Make masks from a copied SVG, or an effect from copied shader code |
 | Cmd+S, Cmd+O, Cmd+N | Save, open, new project |
 
 Your work is saved automatically and comes back when you reopen the app. *Save* writes a `.pmap`
@@ -161,15 +191,15 @@ npm run dev
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
   bend grid), `align.ts` (which masks move together), `group.ts` (which masks show the same),
   `shape.ts` (pen outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
-  field), `content.ts` (what a mask shows and when), `place.ts` (where a picture sits
+  field), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
   in its mask), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
   `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
-  (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`),
+  (`lib/gl.ts`), effects (`lib/effects.ts`), trying and keeping pasted ones (`lib/shaders.ts`), smart selection (`lib/segment.worker.ts`),
   depth (`lib/depth.worker.ts`), all interface text (`strings.ts`).
 
-To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
+To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
 `src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders. Effects can read
 `normal` and `depth`; list those that are made from them under `SURFACE` too.
 
@@ -180,7 +210,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
 - [x] Many masks at once: outlines from an SVG, groups, mixed effects
-- [ ] Your own effects: paste shader code, for example from an AI, and get the same sliders
+- [x] Your own effects: paste shader code, for example from an AI, and get the same sliders
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 

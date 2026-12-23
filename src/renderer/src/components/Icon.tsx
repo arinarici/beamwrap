@@ -29,6 +29,7 @@ const PATHS = {
   columns3: 'M3 5h18v14H3V5Zm6 0v14M15 5v14',
   rows2: 'M4 5h16v14H4V5Zm0 7h16',
   fold: 'm9 6 6 6-6 6',
+  code: 'm8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
   group: 'M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z',
   shuffle: 'M3 7h4l10 10h4m-3-3 3 3-3 3M3 17h4l3-3m4-4 3-3h4m-3-3 3 3-3 3',
   sparkle: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2 2-7Z',

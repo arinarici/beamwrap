@@ -4,6 +4,7 @@ import type { Member } from './group'
 import type { DistanceField } from './mask'
 import type { ModelName } from './models'
 import type { Relief } from './relief'
+import type { Shader } from './shader'
 import type { Shape } from './shape'
 import type { PointId, Size, Surface } from './surface'
 
@@ -72,6 +73,7 @@ export type ToOutput =
   | { type: 'mask'; id: string; field: DistanceField }
   | { type: 'image'; id: string; data: Uint8Array }
   | { type: 'relief'; id: string; relief: Relief }
+  | { type: 'shader'; id: string; shader: Shader }
   | { type: 'scene'; scene: Scene }
 
 /** Projector to control panel. */
@@ -138,6 +140,9 @@ export interface Api {
   unwritten(pending: boolean): void
   onQuit(fn: () => void): () => void
   loadAutosave(): Promise<string | null>
+  /** The effects someone brought in, kept for all projects. */
+  loadShaders(): Promise<string | null>
+  saveShaders(text: string): Promise<void>
   onMenu(fn: (c: MenuCommand) => void): () => void
   outputStatus(): Promise<OutputStatus>
   openOutput(displayId: number | null): Promise<void>

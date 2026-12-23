@@ -97,3 +97,9 @@ const autosavePath = (): string => join(app.getPath('userData'), 'autosave.pmap'
 export const autosave = (text: string): Promise<void> => writeSafely(autosavePath(), text)
 
 export const loadAutosave = (): Promise<string | null> => readFile(autosavePath(), 'utf8').catch(() => null)
+
+const shadersPath = (): string => join(app.getPath('userData'), 'effects.json')
+
+export const saveShaders = (text: string): Promise<void> => writeSafely(shadersPath(), text)
+
+export const loadShaders = (): Promise<string | null> => readFile(shadersPath(), 'utf8').catch(() => null)

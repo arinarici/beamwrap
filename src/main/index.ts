@@ -21,6 +21,9 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'"
 ].join('; ')
 
+// A shader that is too much for the graphics card ends every picture. This lets them come back.
+app.commandLine.appendSwitch('disable-domain-blocking-for-3d-apis')
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
   { scheme: 'models', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -251,6 +254,8 @@ function registerIpc(): void {
   ipcMain.handle('project:open', () => files.openProject(parent()))
   ipcMain.handle('project:save', (_e, text: string, saveAs: boolean) => files.saveProject(parent(), text, saveAs))
   ipcMain.handle('project:forget', () => files.forgetProjectPath())
+  ipcMain.handle('shaders:load', () => files.loadShaders())
+  ipcMain.handle('shaders:save', (_e, text: string) => files.saveShaders(text))
   ipcMain.handle('project:autosave', (_e, text: string) => files.autosave(text))
   ipcMain.on('project:unwritten', (_e, pending: boolean) => {
     unwritten = pending

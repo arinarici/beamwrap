@@ -7,6 +7,8 @@ import { direction, pictureBox, textBox } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { SINK, sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
+import { readErrors, sourceOf } from '../../../shared/shader'
+import type { Param, ParamValue, Shader, ShaderError } from '../../../shared/shader'
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
@@ -96,20 +98,21 @@ void main() {
 /**
  * `skip` saves work outside the mask. Pictures must not: it upsets their
  * mipmaps along the edge. `bends` lets an ordinary effect follow the surface:
- * its pattern sinks into hollows and rises over bumps.
+ * its pattern sinks into hollows and rises over bumps. The effect comes last,
+ * because pasted code may have macros that would garble what follows.
  */
-const contentShader = (body: string, skip: boolean, bends: boolean): string => `#version 300 es
+const contentShader = (effect: string, skip: boolean, bends: boolean): string => `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uMask, uPicture, uShape;
+uniform sampler2D uMask, uPicture, uShape, uNoise;
 uniform mat3 uFrame;
 uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
 uniform vec2 uTurn;
-uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough;
+uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
@@ -147,8 +150,7 @@ vec2 inPicture(vec2 uv) {
   vec2 d = (uv - uBox.xy) * vec2(uAspect, 1.0);
   return vec2(dot(d, uTurn), dot(d, vec2(-uTurn.y, uTurn.x))) / (uBox.zw * vec2(uAspect, 1.0)) + 0.5;
 }
-vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
-}
+vec3 effect(vec2 uv, vec2 p, float t, float edge);
 
 void main() {
   vec4 shape = texture(uShape, (vUv - uShapeBox.xy) / uShapeBox.zw);
@@ -174,9 +176,19 @@ ${skip ? '  if (a <= 0.0) discard;' : ''}
   vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
   normal = normalize(vec3(shape.xy * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
   depth = shape.z;
-  vec3 color = clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
+  vec3 color = effect(uv, p, uTime, edge);
+  if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+  if (uTint) {
+    float lit = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
+    color = mix(uColor * lit, vec3(1.0), pow(lit, 5.0) * 0.45);
+  }
+  color = clamp(color * uIntensity, 0.0, 1.0);
   if (uSeeThrough) cover = max(color.r, max(color.g, color.b));
   outColor = vec4(color, cover) * a;
+}
+${effect}`
+
+const wrapped = (body: string): string => `vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
 }`
 
 const SOLID = 'return uColor;'
@@ -227,6 +239,21 @@ interface Program {
   at: (name: string) => WebGLUniformLocation | null
 }
 
+/** A program on its way: the driver may still be working on it. */
+interface Building {
+  handle: WebGLProgram
+  parts: WebGLShader[]
+}
+
+interface OwnProgram {
+  source: Shader
+  params: Param[]
+  building: Building | null
+  /** Null until it is built, and when it cannot be. */
+  program: Program | null
+  errors: ShaderError[]
+}
+
 interface Picture {
   texture: WebGLTexture
   aspect: number
@@ -235,6 +262,8 @@ interface Picture {
 export class SceneRenderer {
   private gl: WebGL2RenderingContext
   private programs = new Map<string, Program>()
+  private own = new Map<string, OwnProgram>()
+  private noise: WebGLTexture | null = null
   private positions: WebGLBuffer
   private photo: { source: ImageBitmap; texture: WebGLTexture } | null = null
   private masks = new Map<string, { source: DistanceField; texture: WebGLTexture }>()
@@ -287,9 +316,42 @@ export class SceneRenderer {
     this.flat = this.reliefTexture(1, 1, new Float32Array([0, 0, 0.5, 0]))
   }
 
+  private build(fragment: string): Building {
+    const { gl } = this
+    const handle = gl.createProgram()
+    const parts = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]].map(([type, text]) => {
+      const shader = gl.createShader(type as number)!
+      gl.shaderSource(shader, text as string)
+      gl.compileShader(shader)
+      gl.attachShader(handle, shader)
+      return shader
+    })
+    gl.bindAttribLocation(handle, 0, 'aUv')
+    gl.bindAttribLocation(handle, 1, 'aPos')
+    gl.linkProgram(handle)
+    return { handle, parts }
+  }
+
+  private finish({ handle, parts }: Building): Program {
+    const { gl } = this
+    if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
+      const log = parts.map((p) => gl.getShaderInfoLog(p) ?? '').find(Boolean) ?? gl.getProgramInfoLog(handle) ?? ''
+      gl.deleteProgram(handle)
+      throw new Error(log)
+    }
+    for (const p of parts) gl.deleteShader(p)
+    const locations = new Map<string, WebGLUniformLocation | null>()
+    const at = (uniform: string): WebGLUniformLocation | null => {
+      if (!locations.has(uniform)) locations.set(uniform, gl.getUniformLocation(handle, uniform))
+      return locations.get(uniform)!
+    }
+    gl.useProgram(handle)
+    for (const [i, name] of ['uMask', 'uPicture', 'uShape', 'uNoise'].entries()) gl.uniform1i(at(name), i)
+    return { handle, at }
+  }
+
   /** Compiled the first time it is needed. */
   private use(name: 'guides' | 'copy' | 'solid' | 'picture' | 'strip' | EffectId): Program {
-    const { gl } = this
     let program = this.programs.get(name)
     if (!program) {
       const source =
@@ -298,39 +360,78 @@ export class SceneRenderer {
           : name === 'copy'
           ? COPY
           : contentShader(
-              name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name],
+              wrapped(name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name]),
               name !== 'picture' && name !== 'strip',
               name in EFFECT_SOURCE && !isSurfaceEffect(name as EffectId)
             )
-      const handle = gl.createProgram()
-      for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]] as const) {
-        const shader = gl.createShader(type)!
-        gl.shaderSource(shader, text)
-        gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-          throw new Error(`${name}: ${gl.getShaderInfoLog(shader)}`)
-        gl.attachShader(handle, shader)
-      }
-      gl.bindAttribLocation(handle, 0, 'aUv')
-      gl.bindAttribLocation(handle, 1, 'aPos')
-      gl.linkProgram(handle)
-      if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw new Error(`${name}: ${gl.getProgramInfoLog(handle)}`)
-      const locations = new Map<string, WebGLUniformLocation | null>()
-      program = {
-        handle,
-        at: (uniform) => {
-          if (!locations.has(uniform)) locations.set(uniform, gl.getUniformLocation(handle, uniform))
-          return locations.get(uniform)!
-        }
-      }
-      gl.useProgram(handle)
-      gl.uniform1i(program.at('uMask'), 0)
-      gl.uniform1i(program.at('uPicture'), 1)
-      gl.uniform1i(program.at('uShape'), 2)
+      program = this.finish(this.build(source))
       this.programs.set(name, program)
     }
-    gl.useProgram(program.handle)
+    this.gl.useProgram(program.handle)
     return program
+  }
+
+  /** Starts building pasted shaders right away, so that they are ready by the time they show. */
+  setShaders(shaders: Record<string, Shader>): void {
+    const same = (a: Shader, b?: Shader): boolean => !!b && a.code === b.code && a.fixed.join() === b.fixed.join()
+    for (const [id, old] of this.own)
+      if (!same(old.source, shaders[id])) {
+        this.gl.deleteProgram(old.program?.handle ?? old.building?.handle ?? null)
+        this.own.delete(id)
+      }
+    for (const [id, source] of Object.entries(shaders)) {
+      if (this.own.has(id)) continue
+      const read = sourceOf(source)
+      const building = read && this.build(contentShader(read.glsl, true, !read.usesShape))
+      this.own.set(id, { source, params: read?.params ?? [], building, program: null, errors: [] })
+    }
+  }
+
+  /** What is wrong with a pasted shader. Null while it is still being built. */
+  faults(id: string): ShaderError[] | null {
+    const own = this.own.get(id)
+    if (!own) return []
+    const { building } = own
+    if (!building) return own.errors
+    const { gl } = this
+    const parallel = gl.getExtension('KHR_parallel_shader_compile')
+    if (parallel && !gl.isContextLost() && !gl.getProgramParameter(building.handle, parallel.COMPLETION_STATUS_KHR)) return null
+    own.building = null
+    try {
+      own.program = this.finish(building)
+    } catch (e) {
+      own.errors = readErrors((e as Error).message)
+    }
+    return own.errors
+  }
+
+  /** Draws once and says how long that took, in milliseconds. */
+  time(draw: () => void): number {
+    const { gl } = this
+    const pixel = new Uint8Array(4)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    const before = performance.now()
+    draw()
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    return performance.now() - before
+  }
+
+  get isLost(): boolean {
+    return this.gl.isContextLost()
+  }
+
+  /** Random dots, for shaders that expect a picture to read from. */
+  private noiseTexture(): WebGLTexture {
+    if (this.noise) return this.noise
+    const { gl } = this
+    let seed = 1
+    const data = Uint8Array.from({ length: 256 * 256 * 4 }, () => (seed = (seed * 48271) % 2147483647) >> 8)
+    this.noise = this.texture(gl.REPEAT)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    return this.noise
   }
 
   private texture(wrap: number = this.gl.CLAMP_TO_EDGE): WebGLTexture {
@@ -518,7 +619,20 @@ export class SceneRenderer {
     const { gl } = this
     const { content } = item
     let program: Program
-    if (content.kind === 'color' || content.kind === 'effect') {
+    if (content.kind === 'shader') {
+      const own = this.own.get(content.shaderId)
+      if (own?.building) this.faults(content.shaderId)
+      program = own?.program ?? this.use('solid')
+      gl.useProgram(program.handle)
+      // Black until it is ready.
+      gl.uniform3f(program.at('uColor'), ...parseColor((own?.program && content.color) || '#000000'))
+      if (own?.program) {
+        gl.uniform1i(program.at('uTint'), content.color && !sourceOf(own.source)!.usesColor ? 1 : 0)
+        this.setParams(program, own.params, content.values)
+        gl.activeTexture(gl.TEXTURE3)
+        gl.bindTexture(gl.TEXTURE_2D, this.noise ?? this.noiseTexture())
+      }
+    } else if (content.kind === 'color' || content.kind === 'effect') {
       program = this.use(content.kind === 'color' ? 'solid' : content.effect)
       gl.uniform3f(program.at('uColor'), ...parseColor(content.color))
     } else {
@@ -543,10 +657,10 @@ export class SceneRenderer {
       }
     }
     const { at } = program
-    const effect = content.kind === 'effect' ? content : null
+    const effect = content.kind === 'effect' || content.kind === 'shader' ? content : null
     gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now) : 0)
     gl.uniform1f(at('uIntensity'), effect ? effect.intensity / 50 : 1)
-    gl.uniform1f(at('uRelief'), effect ? reliefOf(effect) / 50 : 0)
+    gl.uniform1f(at('uRelief'), effect ? (effect.kind === 'shader' ? effect.relief : reliefOf(effect)) / 50 : 0)
     gl.uniform4f(at('uShapeBox'), ...(relief?.source.box ?? ([0, 0, 1, 1] as const)))
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, relief?.texture ?? this.flat)
@@ -567,6 +681,20 @@ export class SceneRenderer {
     this.triangles()
   }
 
+  private setParams({ at }: Program, params: Param[], values: Record<string, ParamValue>): void {
+    const { gl } = this
+    for (const p of params) {
+      const set = values[p.key]
+      const value = typeof set === typeof p.start ? set : p.start
+      if (p.type === 'color') {
+        const [r, g, b] = parseColor(value as string)
+        if (p.parts === 3) gl.uniform3f(at(p.uniform), r, g, b)
+        else gl.uniform4f(at(p.uniform), r, g, b, 1)
+      } else if (p.type === 'switch' || p.whole) gl.uniform1i(at(p.uniform), Math.round(Number(value)))
+      else gl.uniform1f(at(p.uniform), value as number)
+    }
+  }
+
   private clock(id: string, rate: number, now: number): number {
     const c = this.clocks.get(id) ?? { value: 0, last: now }
     // After a pause, such as a hidden window, carry on instead of leaping ahead.
@@ -577,7 +705,7 @@ export class SceneRenderer {
   }
 
   private picture(
-    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' }>, room: Box, local: number, usedTexts: Set<string>
+    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' | 'shader' }>, room: Box, local: number, usedTexts: Set<string>
   ): Picture | null {
     const { gl } = this
     if (content.kind === 'image') return this.images.get(content.imageId) ?? null

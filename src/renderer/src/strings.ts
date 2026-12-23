@@ -164,7 +164,6 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     video: 'Video',
     text: 'Text',
     color: 'Color',
-    effects: 'Effects',
     otherEffect: 'Change effect',
     cancel: 'Cancel',
     sample: 'Hello',
@@ -225,11 +224,98 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     placeHint: 'Drag it in the picture to move it, a corner to resize it, the round handle to turn it.',
     turnHint: 'Drag the round handle in the picture to turn the text.',
     recentre: 'Put it back in the middle',
-    drop: 'Drop an image or video to show it here',
+    drop: 'Drop an image, video or effect code to show it here',
     dropNext: 'Play it after the others',
     dropOnTop: 'Show it on top',
     dropInTurn: 'Play them one after another',
     dropTogether: 'Show them side by side'
+  },
+  shader: {
+    mine: 'My effects',
+    presets: 'Presets',
+    bring: 'Add your own…',
+    remove: (name: string): string => `Delete ${name}`,
+    deleted: (name: string): string => `${name} was deleted. Projects that show it keep it.`,
+    title: 'Make your own effect',
+    change: (name: string): string => `Change ${name}`,
+    intro: 'Any AI that writes code can do this. Code from Shadertoy, three.js, ISF and plain GLSL works too.',
+    ask: 'Tell the AI what you want',
+    example: 'slow ink drops spreading in water',
+    askChange: 'Tell the AI what to change',
+    changeExample: 'make it calmer and add a few sparks',
+    paste: 'Bring back its answer',
+    code: 'Paste the code here',
+    chooseFile: 'Choose a file…',
+    nameIt: 'Name it',
+    unnamed: 'My effect',
+    /** For a slider in the code with the name of one that every effect has. */
+    second: (label: string): string => `${label} in the code`,
+    add: 'Add effect',
+    save: 'Save changes',
+    waiting: 'The effect runs here as soon as there is code.',
+    checking: 'Trying it out…',
+    none: 'There is no shader in this text. It should have a function called effect, mainImage or main.',
+    broken: 'This code has a mistake',
+    line: (line: number, what: string): string => `Line ${line}: ${what}`,
+    copyErrors: 'Copy this for the AI',
+    works: 'It works ✓',
+    controls: (names: string[]): string => `Besides Speed, Intensity and Size you can change: ${names.join(', ')}.`,
+    noControls: 'You can change its Speed, Intensity and Size.',
+    noGraphics: 'The graphics card did not answer. Close this window and try again.',
+    slow: (rate: number): string => `It is heavy: across a whole projector it runs at about ${rate} pictures a second. On smaller masks it is faster.`,
+    tooSlow: 'This is too heavy for this Mac and could freeze the projector. Ask the AI for a lighter version with fewer steps.',
+    wantsPicture: 'It was made to work on a picture. It gets random dots instead, so it may look different.',
+    hasPasses: 'It draws in several passes. Only the first one works here, so it may look different.',
+    colors: 'Colors',
+    whoseColors: { own: 'Its own', mine: 'One I pick' },
+    switches: { off: 'Off', on: 'On' },
+    reset: 'Put its sliders back',
+    edit: 'Change its code…',
+    keep: 'Keep in My effects',
+    /** What the AI is asked. */
+    request: (wish: string, code: string | null): string =>
+      `${code ? 'Change the effect below for a projection mapping app' : 'Write an effect for a projection mapping app'}: ${wish}
+
+Answer with one code block and nothing else. It is GLSL ES 3.00 (WebGL 2), in exactly this form:
+
+// name: Short name
+// color: #35c8ff
+uniform float swirl;        // 0 to 3, default 1
+uniform vec3 secondColor;   // color, default #ffcc66
+
+vec3 effect(vec2 uv, vec2 p, float t, float edge) {
+  // ...
+  return color;
+}
+
+What it gets:
+- p: the position to draw with. The middle is 0,0, y goes up, and the height runs from -0.5 to 0.5.
+- uv: 0 to 1 across the shape, y goes down.
+- t: time in seconds. It never stops, so keep the movement endless.
+- edge: how far the edge of the shape is, as a share of its height. 0 is on the edge.
+- uColor: a vec3 with the color the person picks. Use it as the main color. "// color:" is what it starts with.
+- normal and depth: which way the real object faces here (x right, y up, z towards the viewer) and how near it is, 0 to 1. Only use these if the effect should follow the shape of the object.
+- These functions exist already: float hash(vec2), float noise(vec2), float fbm(vec2), and vec3 shiftHue(vec3 color, float turn), where 1.0 is a full turn.
+
+Rules:
+- A projector cannot make black: black means no light. Keep the background truly black and let bright shapes stand out, unless something else is asked for.
+- The app already has sliders for speed, brightness and size. Add 2 to 5 of your own as uniforms, each with its range and default in a comment as above.
+- Helper functions go above effect. No main, no textures, no other inputs, no #version line.
+- It must run at 60 pictures a second at 1920 by 1080. Loops need a fixed end, with fewer than 80 steps in all.
+- Write numbers with a decimal point: 1.0, not 1.${code ? `
+
+The effect as it is now:
+
+\`\`\`glsl
+${code.trim()}
+\`\`\`` : ''}`,
+    /** What the AI is told when its code does not run. */
+    repair: (errors: string): string =>
+      `The app could not run your code. The graphics driver says:
+
+${errors}
+
+Fix this, look for other mistakes of the same kind, and answer with the complete code in one block. Keep to the form and rules from before.`
   },
   effects: {
     waves: 'Waves',
@@ -267,6 +353,7 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     video: 'That video could not be played. Try an MP4 or MOV made with H.264.',
     project: 'That file is not a project this version can open.',
     save: 'The file could not be saved. Try another folder.',
+    effects: 'Your effects could not be saved on this Mac.',
     svg: 'There are no outlines in that SVG. It needs shapes, such as a path, polygon or rectangle.',
     copy: 'That could not be copied. Click the window and try again.',
     segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.',

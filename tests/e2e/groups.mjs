@@ -268,6 +268,27 @@ await new Session().run(async (s) => {
   assert.ok((await s.save()).groups[0].whole)
   s.ok('a picture fills each mask, or is spread once over the whole group')
 
+  // The same with pasted code: red on the left, blue on the right.
+  await button('Remove Halves').click()
+  await button('Add your own…').click()
+  await p.getByRole('textbox', { name: 'Paste the code here' }).fill(
+    'vec3 effect(vec2 uv, vec2 p, float t, float edge) { return uv.x < 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0); }'
+  )
+  await button('Add effect').click()
+  await p.getByRole('slider', { name: 'Speed' }).waitFor()
+  await p.waitForTimeout(400)
+  const once = [await area(projector, RED), await area(projector, BLUE)]
+  assert.ok(once[0][2] < once[1][0], `the code is not spread over the group: ${once}`)
+  await button('In each mask').click()
+  await settle()
+  const repeated = [await area(projector, RED), await area(projector, BLUE)]
+  assert.ok(repeated[1][0] < repeated[0][0] + 80, `not every book has the whole effect: ${repeated}`)
+  assert.equal((await s.save()).groups[0].items[0].content.kind, 'shader')
+  for (let i = 0; i < 3; i++) await s.menu('Undo')
+  await settle()
+  assert.deepEqual([await area(projector, RED), await area(projector, BLUE)], whole)
+  s.ok('pasted code runs on every mask of a group, or once across it')
+
   await button('Show the masks in Novels').click()
   await pick('Atlas')
   await button('Give it something of its own').click()
@@ -304,7 +325,7 @@ await new Session().run(async (s) => {
 
   const before = await share(RED)
   const saved = await s.save()
-  assert.equal(saved.version, 7)
+  assert.equal(saved.version, 8)
   assert.deepEqual(s.problems, [])
   await s.app.close()
   p = await s.launch(OFFLINE)

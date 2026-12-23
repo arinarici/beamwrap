@@ -13,7 +13,7 @@ export function Slider({ label, value, min, max, step = 1, unit = 'px', onChange
     <label className="slider">
       <span>{label}</span>
       <output>
-        {value}
+        {Number(value.toPrecision(4))}
         {unit === '%' || unit === '°' ? unit : unit && ` ${unit}`}
       </output>
       <input

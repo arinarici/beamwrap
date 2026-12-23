@@ -1,5 +1,6 @@
 import type { DistanceField } from '../../../shared/mask'
 import type { Relief } from '../../../shared/relief'
+import type { Shader } from '../../../shared/shader'
 import { currentScene, distanceField, dragPoint, set, useStore } from '../store'
 import type { Photo } from './photo'
 
@@ -8,6 +9,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
   let photo: Photo | null | undefined
   let masks = new Map<string, DistanceField>()
   let images = new Map<string, Photo>()
+  let shaders: Record<string, Shader> = {}
   let reliefs = new Map<string, Relief>()
   let live = false
   let frame = 0
@@ -31,6 +33,9 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     for (const [id, image] of pictures)
       if (images.get(id) !== image) window.api.sendToOutput({ type: 'image', id, data: image.data })
     images = pictures
+    for (const [id, shader] of Object.entries(state.doc.shaders))
+      if (shaders[id] !== shader) window.api.sendToOutput({ type: 'shader', id, shader })
+    shaders = state.doc.shaders
     for (const [id, relief] of state.reliefs)
       if (reliefs.get(id) !== relief) window.api.sendToOutput({ type: 'relief', id, relief })
     reliefs = state.reliefs
@@ -49,6 +54,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
       photo = undefined
       masks = new Map()
       images = new Map()
+      shaders = {}
       reliefs = new Map()
       live = true
       schedule()

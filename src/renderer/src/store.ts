@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { leaderOf, relink, surfaceOf } from '../../shared/align'
-import { COLORS, MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, raiseLayer } from '../../shared/content'
+import { COLORS, MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, ownContent, raiseLayer } from '../../shared/content'
 import type { Content, Item, Place } from '../../shared/content'
 import { inGroup, membersOf, ownCopy, shownGroup, shownItems, tidyGroups } from '../../shared/group'
 import type { Group } from '../../shared/group'
@@ -15,6 +15,7 @@ import { CENTRED, withTurn } from '../../shared/place'
 import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
+import type { Shader } from '../../shared/shader'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { SvgDrawing } from '../../shared/svg'
@@ -72,7 +73,13 @@ interface State {
   pending: { maskId: string; clicks: Click[] } | null
   error: string | null
   /** Something worth knowing that is no error. */
-  notice: string | null
+  notice: { text: string; undo?: () => void } | null
+  /** Effects made from pasted code, for every project. */
+  shaders: Shader[]
+  /** The code being looked at: for a new effect, which may take the place of an item, or for changing one. */
+  shaderDraft: { code: string; shader: Shader | null; replaces: string | null; fileName?: string } | null
+  /** Parts of the panel that are folded away. */
+  folded: string[]
 }
 
 export const useStore = create<State>()(() => ({
@@ -104,7 +111,10 @@ export const useStore = create<State>()(() => ({
   busy: null,
   pending: null,
   error: null,
-  notice: null
+  notice: null,
+  shaders: [],
+  shaderDraft: null,
+  folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[]
 }))
 
 const get = useStore.getState
@@ -305,6 +315,13 @@ export function toggleGroup(id: string): void {
   set({ openGroups: openGroups.includes(id) ? openGroups.filter((g) => g !== id) : [...openGroups, id] })
 }
 
+export function toggleFold(id: string): void {
+  const { folded } = get()
+  const next = folded.includes(id) ? folded.filter((f) => f !== id) : [...folded, id]
+  localStorage.setItem('folded', JSON.stringify(next))
+  set({ folded: next })
+}
+
 // ---- Masks ----
 
 function freeName(name: (n: number) => string, used: { name: string }[]): string {
@@ -410,11 +427,11 @@ export function addOutlines(drawing: SvgDrawing, title: string | null): boolean 
   if (first) selectGroup(first.id)
   else selectMask(added[0].id)
   set({
-    notice: [
+    notice: { text: [
       t.svg.added(added.length, get().doc.groups.length - groups.length),
       ...guides.map((m) => t.svg.guide(m.name)),
       ...(drawing.fits ? [] : [t.svg.stretched(width, height)])
-    ].join(' ')
+    ].join(' ') }
   })
   return true
 }
@@ -828,6 +845,7 @@ export function playAll(): void {
 interface AddOptions {
   duration?: number
   image?: Photo
+  shader?: Shader
   /** Where to put it. Otherwise whatever the user chose with the Add buttons. */
   layer?: number | 'top'
 }
@@ -854,11 +872,30 @@ export function addItem(content: Content, options: AddOptions = {}): void {
     const seen = (m: Mask): Mask =>
       m.id === owner.id ? { ...m, visible: true } : m.group === owner.id && !layers.length ? { ...m, visible: true, items: [] } : m
     const next = { ...added, masks: added.masks.map(seen) }
-    const { image } = options
+    const { image, shader } = options
+    if (shader) return { ...next, shaders: { ...next.shaders, [shader.id]: shader } }
     return image && content.kind === 'image' ? { ...next, images: { ...next.images, [content.imageId]: image } } : next
   })
   pickItem(item.id)
   set({ startedAt: now() })
+}
+
+/** Shows a pasted shader: in a new item, instead of what an item shows, or in every place that has it already. */
+export function putShader(shader: Shader, where: string | null | 'everywhere'): void {
+  const { shaders } = get().doc
+  if (where === 'everywhere') {
+    if (shaders[shader.id]) change(null, (d) => ({ ...d, shaders: { ...d.shaders, [shader.id]: shader } }))
+    return
+  }
+  // This project may have an older version of it, which stays as it is.
+  const old = shaders[shader.id]
+  const mine = old && old.code !== shader.code ? { ...shader, id: crypto.randomUUID() } : shader
+  const owner = ownerOf(where)
+  const before = findItem(where)?.content
+  if (!owner || !before) return addItem(ownContent(mine), { shader: mine })
+  const kept = before.kind === 'effect' || before.kind === 'shader' ? { speed: before.speed, intensity: before.intensity, size: before.size } : {}
+  const put = editItems(owner.id, (items) => items.map((i) => (i.id === where ? { ...i, content: { ...ownContent(mine), ...kept } } : i)))
+  change(null, (d) => ({ ...put(d), shaders: { ...d.shaders, [mine.id]: mine } }))
 }
 
 export function patchItem(id: string, key: string | null, patch: Partial<Item>): void {

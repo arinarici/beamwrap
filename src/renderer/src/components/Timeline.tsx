@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MAX_DURATION, MIN_DURATION, rowsOf, showingAt } from '../../../shared/content'
 import type { Content, Item, Transition } from '../../../shared/content'
 import { shownGroup } from '../../../shared/group'
+import type { Shader } from '../../../shared/shader'
 import { endDrag, moveItem, patchItem, pickItem, raiseRow, removeItem, set, useStore } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
 
-export function contentName(c: Content): string {
+export function contentName(c: Content, shaders: Record<string, Shader>): string {
+  if (c.kind === 'shader') return shaders[c.shaderId]?.name ?? t.shader.unnamed
   if (c.kind === 'effect') return c.mix === undefined ? t.effects[c.effect] : t.content.mixed
   if (c.kind === 'text') return c.text.trim() || t.content.text
   return c.kind === 'color' ? t.content.color : c.name
@@ -195,7 +197,7 @@ function Clip({ item, alone, width, selected, dragged, onMove, onStretch, onStep
   onStretch: (e: React.PointerEvent, item: Item) => void
   onStep: (by: number) => void
 }): React.JSX.Element {
-  const name = contentName(item.content)
+  const name = contentName(item.content, useStore((s) => s.doc.shaders))
   const step = (e: React.KeyboardEvent, act: (by: number) => void): void => {
     const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!by) return

@@ -25,6 +25,8 @@ const api: Api = {
   autosave: (text) => ipcRenderer.invoke('project:autosave', text),
   unwritten: (pending) => ipcRenderer.send('project:unwritten', pending),
   onQuit: listen('quit'),
+  loadShaders: () => ipcRenderer.invoke('shaders:load'),
+  saveShaders: (text) => ipcRenderer.invoke('shaders:save', text),
   loadAutosave: () => ipcRenderer.invoke('project:loadAutosave'),
   onMenu: listen('menu'),
   outputStatus: () => ipcRenderer.invoke('output:status'),

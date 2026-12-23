@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { DistanceField } from '../../shared/mask'
 import type { Relief } from '../../shared/relief'
+import type { Shader } from '../../shared/shader'
 import { surfaceLines, surfacePoints } from '../../shared/surface'
 import type { Size } from '../../shared/surface'
 import type { Scene } from '../../shared/types'
@@ -18,6 +19,7 @@ function Output(): React.JSX.Element {
   const [photo, setPhoto] = useState<ImageBitmap | null>(null)
   const [fields, setFields] = useState(new Map<string, DistanceField>())
   const [images, setImages] = useState(new Map<string, ImageBitmap>())
+  const [shaders, setShaders] = useState<Record<string, Shader>>({})
   const [reliefs, setReliefs] = useState(new Map<string, Relief>())
   const [size, setSize] = useState(viewSize)
 
@@ -27,6 +29,7 @@ function Output(): React.JSX.Element {
       if (m.type === 'scene') setScene(m.scene)
       else if (m.type === 'image')
         void decodeImage(m.data).then((b) => setImages((i) => new Map(i).set(m.id, b)))
+      else if (m.type === 'shader') setShaders((s) => ({ ...s, [m.id]: m.shader }))
       else if (m.type === 'relief') setReliefs((r) => new Map(r).set(m.id, m.relief))
       else if (m.type === 'mask') setFields((f) => new Map(f).set(m.id, m.field))
       else {
@@ -67,6 +70,7 @@ function Output(): React.JSX.Element {
         photo={photo}
         fields={fields}
         images={images}
+        shaders={shaders}
         reliefs={reliefs}
         upcoming={allItems(scene)}
         items={(now) => projectorItems(scene, now)}

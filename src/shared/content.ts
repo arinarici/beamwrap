@@ -1,5 +1,8 @@
 /** What a mask shows, and when. No DOM, no state. */
 
+import { sourceOf } from './shader'
+import type { ParamValue, Shader } from './shader'
+
 export const EFFECTS = [
   'waves', 'flow', 'smoke', 'fire', 'water', 'lightning',
   'grid', 'stars', 'kaleidoscope', 'sweep', 'edge', 'pulse',
@@ -41,6 +44,13 @@ export type Content =
       /** On a group: a different effect and color on every mask. The number picks which goes where. */
       mix?: number
     }
+  | {
+      kind: 'shader'; shaderId: string; speed: number; intensity: number; size: number; relief: number
+      /** Null leaves the shader the colors it has. */
+      color: string | null
+      /** Controls of its own that were moved. */
+      values: Record<string, ParamValue>
+    }
   | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
   | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
   | {
@@ -65,8 +75,20 @@ export type Picture = Extract<Content, { kind: 'image' | 'video' }>
 
 type Effect = Extract<Content, { kind: 'effect' }>
 
+type OwnEffect = Extract<Content, { kind: 'shader' }>
+
+/** A pasted shader with everything where it starts. */
+export function ownContent(shader: Shader): OwnEffect {
+  const source = sourceOf(shader)
+  return {
+    kind: 'shader', shaderId: shader.id, speed: 50, intensity: 50, size: 50, relief: source?.usesShape ? 50 : 0,
+    color: source?.usesColor ? (source.color ?? COLORS[0]) : null, values: {}
+  }
+}
+
 export const reliefOf = (c: Effect): number => c.relief ?? (isSurfaceEffect(c.effect) ? 50 : 0)
-export const usesRelief = (c: Content): boolean => c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
+export const usesRelief = (c: Content): boolean =>
+  c.kind === 'shader' ? c.relief > 0 : c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
 
 /** Always the same row of numbers from 0 to 1 for the same seed. */
 function chance(seed: number): () => number {
@@ -171,8 +193,10 @@ const isColor = (v: unknown): boolean => isText(v) && /^#[0-9a-f]{6}$/i.test(v)
 const isTurn = (v: number): boolean => Math.abs(v) <= 180
 const isPlace = (p: Place): boolean => [p.x, p.y, p.zoom].every(Number.isFinite) && p.zoom > 0
 
+const isValue = (v: unknown): boolean => typeof v === 'boolean' || Number.isFinite(v) || isColor(v)
+
 /** Checks an item read from a project file. */
-export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean {
+export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string) => boolean): boolean {
   const c = i.content
   if (!Number.isInteger(i.layer) || i.layer < 0 || !isTurn(turnOf(c))) return false
   const timed = isText(i.id) && i.duration >= MIN_DURATION && i.duration <= MAX_DURATION
@@ -183,9 +207,14 @@ export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean
       EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent) &&
       (c.mix === undefined || Number.isInteger(c.mix))
     )
+  if (c.kind === 'shader')
+    return (
+      has('shader', c.shaderId) && [c.speed, c.intensity, c.size, c.relief].every(isPercent) && (c.color === null || isColor(c.color)) &&
+      !!c.values && Object.values(c.values).every(isValue)
+    )
   if (isPicture(c)) {
     if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
-    return c.kind === 'image' ? hasImage(c.imageId) : isText(c.path)
+    return c.kind === 'image' ? has('image', c.imageId) : isText(c.path)
   }
   if (c.kind === 'text')
     return (

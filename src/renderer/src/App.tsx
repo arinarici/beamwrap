@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MODEL_NAMES } from '../../shared/models'
+import { readShader } from '../../shared/shader'
 import type { ModelName } from '../../shared/models'
 import type { LoadedPhoto, MenuCommand, ModelStatus } from '../../shared/types'
 import { AlignStep } from './components/AlignStep'
@@ -13,6 +14,7 @@ import { decodePhoto } from './lib/photo'
 import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectReliefs } from './lib/reliefs'
+import { loadShaders } from './lib/shaders'
 import { connectOutput } from './lib/sync'
 import { currentOwner, goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
@@ -106,6 +108,10 @@ function handleKey(key: string, shift: boolean): boolean {
   return true
 }
 
+const SHADER_FILE = /\.(glsl|frag|fs|fsh|isf)$/i
+
+const lookAt = (code: string, fileName?: string): void => set({ shaderDraft: { code, shader: null, replaces: null, fileName } })
+
 const report = (tookOutlines: boolean): void => {
   if (!tookOutlines) set({ error: t.errors.svg })
 }
@@ -129,6 +135,7 @@ export function App(): React.JSX.Element {
     ]
     void window.api.outputStatus().then(setOutput)
     void fetchModels()
+    void loadShaders()
     void window.api
       .loadAutosave()
       .then(async (text) => text && loadDoc(await deserialize(text), null, false))
@@ -151,11 +158,13 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // An SVG copied from a chat or a drawing program can be pasted straight into the photo.
+  // An SVG copied from a chat or a drawing program can be pasted straight into the photo, and shader code into the content.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent): void => {
       const text = e.clipboardData?.getData('text') ?? ''
-      if (!isTyping(e.target) && get().doc.photo && holdsSvg(text)) report(takeOutlines(text, null))
+      if (isTyping(e.target) || !get().doc.photo || document.querySelector('dialog[open]')) return
+      if (holdsSvg(text)) report(takeOutlines(text, null))
+      else if (get().step === 'content' && currentOwner(get()) && readShader(text)) lookAt(text)
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -194,6 +203,8 @@ export function App(): React.JSX.Element {
         if (svg) return void takeSvgFile(svg).then(report)
         // Here a dropped picture is something to project, not a new wall.
         if (addsContent) {
+          const code = files.find((f) => SHADER_FILE.test(f.name))
+          if (code) return void code.text().then((text) => lookAt(text, code.name))
           const choice = files.length > 1 || owner.items.length > 0
           void dropContent(files, choice && e.clientX > window.innerWidth / 2)
         } else void takePhoto(() => window.api.readPhoto(files[0]))
@@ -257,7 +268,17 @@ export function App(): React.JSX.Element {
       )}
       {notice && !error && (
         <div className="toast calm" role="status">
-          {notice}
+          {notice.text}
+          {notice.undo && (
+            <button
+              onClick={() => {
+                notice.undo!()
+                set({ notice: null })
+              }}
+            >
+              {t.undo}
+            </button>
+          )}
           <button onClick={() => set({ notice: null })}>{t.dismiss}</button>
         </div>
       )}
