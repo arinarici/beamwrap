@@ -30,15 +30,16 @@ export function ReliefView({ maskId }: { maskId: string }): React.JSX.Element | 
 function ReliefPicture({ relief, show }: { relief: Relief; show: 'depth' | 'facing' }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const { width, height, data } = relief
+    const { width, height, data, inside } = relief
     const image = new ImageData(width, height)
     for (let i = 0; i < data.length; i += 4) {
-      const [x, y, depth, inside] = data.subarray(i, i + 4)
+      const [x, y, depth] = data.subarray(i, i + 3)
+      const alpha = 255 * inside[i / 4]
       const z = Math.sqrt(Math.max(1 - x * x - y * y, 0))
       image.data.set(
         show === 'depth'
-          ? [255 * depth, 255 * depth, 255 * depth, 255 * inside]
-          : [127 + 127 * x, 127 + 127 * y, 127 + 127 * z, 255 * inside],
+          ? [255 * depth, 255 * depth, 255 * depth, alpha]
+          : [127 + 127 * x, 127 + 127 * y, 127 + 127 * z, alpha],
         i
       )
     }

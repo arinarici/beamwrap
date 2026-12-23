@@ -19,6 +19,53 @@ await new Session().run(async (s) => {
   assert.deepEqual((await items())[0].content, { kind: 'effect', effect: 'fire', color: '#ff5a14', speed: 80, intensity: 50, size: 50 })
   s.ok('an effect runs on the projector and its sliders are saved')
 
+  // Where the light is, as shares of the lit area at medium size: how bright each tenth of the height
+  // gets, and how far the brightest spot is from the middle.
+  let whole = null
+  const light = () =>
+    projector.locator('canvas').evaluate((c, whole) => {
+      const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      const at = (i) => d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]
+      const lit = [c.width, c.height, 0, 0]
+      for (let i = 0; i < d.length / 4; i++) {
+        const x = i % c.width, y = Math.floor(i / c.width)
+        if (at(i) > 6) lit.splice(0, 4, Math.min(lit[0], x), Math.min(lit[1], y), Math.max(lit[2], x), Math.max(lit[3], y))
+      }
+      const [left, top, right, bottom] = whole ?? lit
+      const tenths = Array(10).fill(0)
+      let best = 0, away = 0
+      for (let y = top; y < bottom; y++)
+        for (let x = left; x < right; x++) {
+          const v = at(y * c.width + x), tenth = Math.floor((10 * (y - top)) / (bottom - top))
+          tenths[tenth] = Math.max(tenths[tenth], v)
+          if (v > best) (best = v), (away = Math.abs((x - left) / (right - left) - 0.5))
+        }
+      return { lit, tenths, away }
+    }, whole)
+  const size = page.getByRole('slider', { name: 'Size' })
+  await page.locator('.tile', { hasText: 'Waves' }).click()
+  await projector.waitForTimeout(300)
+  whole = (await light()).lit
+  for (const value of ['0', '22']) {
+    await size.fill(value)
+    await projector.waitForTimeout(150)
+    const { tenths } = await light()
+    assert.ok(Math.min(...tenths) > 250, `at size ${value} Waves leaves part of the mask dark: ${tenths}`)
+  }
+  await page.locator('.tile', { hasText: 'Moving light' }).click()
+  await size.fill('0')
+  let away = 0
+  for (const end = Date.now() + 4000; Date.now() < end && away < 0.25; ) {
+    await projector.waitForTimeout(50)
+    away = Math.max(away, (await light()).away)
+  }
+  assert.ok(away > 0.25, `a small moving light stays in the middle (${away})`)
+  await size.fill('50')
+  await page.locator('.tile', { hasText: 'Fire' }).click()
+  s.ok('small effects still use the whole mask')
+
   await add('Next', 'Text')
   await page.getByRole('textbox', { name: 'Text' }).fill('MERHABA ĞÜŞİÖÇ')
   await page.keyboard.press('Space')

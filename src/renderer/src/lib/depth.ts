@@ -97,6 +97,7 @@ export async function readRelief(photo: Photo, field: DistanceField, grow: numbe
     width,
     height,
     data,
+    inside,
     box: [part.x / photo.width, part.y / photo.height, part.width / photo.width, part.height / photo.height]
   }
 }

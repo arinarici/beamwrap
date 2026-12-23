@@ -4,7 +4,7 @@ import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geom
 import type { Mat3, Quad } from '../../../shared/geometry'
 import { direction, pictureBox, textBox } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
-import { sampleRelief } from '../../../shared/relief'
+import { SINK, sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
@@ -96,27 +96,11 @@ void main() {
 }`
 
 /**
- * Lets an ordinary effect run over the surface: the pattern bends with it and
- * drifts down its slopes. Two copies take turns, each fading out before it
- * jumps back to its start. Where the surface is flat the two are the same.
- */
-const FLOW = `
-vec3 flowing(vec2 uv, vec2 p, float t, float edge) {
-  if (uRelief == 0.0) return effect(uv, p, t, edge);
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 2; i++) {
-    float turn = fract(t * 0.2 + float(i) * 0.5);
-    vec2 by = normal.xy * (0.06 + 0.28 * turn);
-    sum += effect(uv - by / vec2(uAspect, -1.0), p - by / uSize, t, edge) * (1.0 - abs(2.0 * turn - 1.0));
-  }
-  return sum;
-}`
-
-/**
  * `skip` saves work outside the mask. Pictures must not: it upsets their
- * mipmaps along the edge.
+ * mipmaps along the edge. `bends` lets an ordinary effect follow the surface:
+ * its pattern sinks into hollows and rises over bumps.
  */
-const contentShader = (body: string, skip: boolean, flows: boolean): string => `#version 300 es
+const contentShader = (body: string, skip: boolean, bends: boolean): string => `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -167,10 +151,12 @@ vec2 inPicture(vec2 uv) {
 }
 vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
 }
-${flows ? FLOW : ''}
 
 void main() {
-  vec3 q = uFrame * vec3(vUv, 1.0);
+  vec4 shape = texture(uShape, (vUv - uShapeBox.xy) / uShapeBox.zw);
+  vec2 at = vUv;
+${bends ? `  at += vec2(${SINK}) * shape.w * sqrt(uRelief * 0.5) / vec2(textureSize(uShape, 0)) * uShapeBox.zw;` : ''}
+  vec3 q = uFrame * vec3(at, 1.0);
   vec2 uv = q.xy / q.z;
   float a = 1.0;
   float edge;
@@ -188,10 +174,9 @@ void main() {
   a *= uLeaving ? 1.0 - arrived : arrived;
 ${skip ? '  if (a <= 0.0) discard;' : ''}
   vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
-  vec4 shape = texture(uShape, (vUv - uShapeBox.xy) / uShapeBox.zw);
   normal = normalize(vec3(shape.xy * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
   depth = shape.z;
-  vec3 color = clamp(${flows ? 'flowing' : 'effect'}(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
+  vec3 color = clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
   if (uSeeThrough) cover = max(color.r, max(color.g, color.b));
   outColor = vec4(color, cover) * a;
 }`
@@ -301,7 +286,7 @@ export class SceneRenderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     this.blank = this.texture()
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
-    this.flat = this.reliefTexture(1, 1, new Float32Array([0, 0, 0.5, 1]))
+    this.flat = this.reliefTexture(1, 1, new Float32Array([0, 0, 0.5, 0]))
   }
 
   /** Compiled the first time it is needed. */

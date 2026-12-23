@@ -23,11 +23,14 @@ import type { EffectId } from '../../../shared/content'
 export const EFFECT_SOURCE: Record<EffectId, string> = {
   waves: `
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 6; i++) {
-    float k = float(i);
-    float y = (k - 2.5) * 0.15 + 0.11 * sin(p.x * (2.6 + k * 0.7) + t * (0.7 + k * 0.17) + k * 1.3);
-    float glow = 0.008 / (abs(p.y - y) + 0.004);
-    sum += shiftHue(uColor, k * 0.05 - 0.12) * min(glow, 1.6);
+  // Lines of six kinds, over and over, so that they fill the mask at any size. Only the nearest ones matter.
+  for (int i = -3; i <= 3; i++) {
+    float line = floor(p.y / 0.15) + float(i);
+    float k = mod(line + 3.0, 6.0);
+    float middle = (line + 0.5) * 0.15;
+    float away = abs(p.y - middle - 0.11 * sin(p.x * (2.6 + k * 0.7) + t * (0.7 + k * 0.17) + k * 1.3));
+    float glow = min(0.008 / (away + 0.004), 1.6) * (1.0 - smoothstep(0.2, 0.4, away));
+    sum += shiftHue(uColor, middle * uSize / 3.0) * glow;
   }
   return sum;`,
 
@@ -180,7 +183,8 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
 
   light: `
   vec3 at = vec3(p, depth * 0.35);
-  vec3 lamp = vec3(cos(t * 0.8) * uAspect * 0.45, sin(t * 1.1) * 0.4, 0.6);
+  // A smaller light still travels over the whole mask.
+  vec3 lamp = vec3(vec2(cos(t * 0.8) * uAspect * 0.45, sin(t * 1.1) * 0.4) / uSize, 0.6);
   vec3 way = lamp - at;
   float far = dot(way, way);
   vec3 l = normalize(way);

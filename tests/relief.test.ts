@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reliefFrom, sampleRelief } from '../src/shared/relief'
+import { SINK, reliefFrom, sampleRelief } from '../src/shared/relief'
 
 const W = 120
 const H = 90
@@ -37,13 +37,43 @@ describe('relief', () => {
     expect(at(relief, 60, 45)[2]).toBeGreaterThan(0.95)
   })
 
+  const pit = (deep: number) => (x: number, y: number): number =>
+    3 + x * 0.01 + y * 0.02 - deep / (1 + Math.exp((Math.hypot(x - 60, y - 45) - 14) * 2))
+
+  it('lets a pattern sink into a hollow and rise over a bump, and leaves it alone elsewhere', () => {
+    const hollow = reliefFrom(map(pit(1.5)), everywhere, W, H)
+    expect(at(hollow, 60, 45)[3]).toBeLessThan(-5)
+    const bump = reliefFrom(map(pit(-1.5)), everywhere, W, H)
+    expect(at(bump, 60, 45)[3]).toBeGreaterThan(5)
+    for (const [x, y] of [[10, 10], [110, 80], [60, 80], [100, 45]]) {
+      expect(Math.abs(at(hollow, x, y)[3])).toBeLessThan(1)
+      expect(Math.abs(at(bump, x, y)[3])).toBeLessThan(1)
+    }
+    const wall = reliefFrom(map((x, y) => 3 + x * 0.02 - y * 0.01), everywhere, W, H)
+    for (const [x, y] of [[60, 45], [0, 0], [119, 89]]) expect(Math.abs(at(wall, x, y)[3])).toBeLessThan(0.1)
+  })
+
+  it('never folds a pattern over itself, however steep the object is', () => {
+    const [right, down] = SINK
+    for (const shape of [pit(1.5), pit(-1.5), pit(40), dome, (x: number): number => (x > 50 ? 5 : 1)]) {
+      const relief = reliefFrom(map(shape), everywhere, W, H)
+      let least = Infinity
+      for (let y = 1; y < H - 1; y++)
+        for (let x = 1; x < W - 1; x++) {
+          const across = (at(relief, x + 1, y)[3] - at(relief, x - 1, y)[3]) / 2
+          const along = (at(relief, x, y + 1)[3] - at(relief, x, y - 1)[3]) / 2
+          least = Math.min(least, 1 + right * across + down * along)
+        }
+      // At 0 two neighbouring spots would show the same spot of the pattern, below it they swap places.
+      expect(least).toBeGreaterThan(0)
+    }
+  })
+
   it('ignores the background, even right at the edge of the mask', () => {
     const inside = Uint8Array.from({ length: W * H }, (_, i) => (i % W >= 40 && i % W < 80 ? 1 : 0))
     const wall = (x: number): number => (x >= 40 && x < 80 ? 5 : 1)
     const relief = reliefFrom(map(wall), inside, W, H)
     for (const x of [40, 41, 60, 79]) expect(Math.abs(at(relief, x, 45)[0])).toBeLessThan(0.02)
-    expect(at(relief, 60, 45)[3]).toBe(1)
-    expect(at(relief, 10, 45)[3]).toBe(0)
   })
 
   it('is flat where there is next to nothing to read', () => {

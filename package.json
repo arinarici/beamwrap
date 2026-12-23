@@ -1,7 +1,7 @@
 {
   "name": "projection-mapper",
   "productName": "Projection Mapper",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Offline, beginner-friendly projection mapping for macOS",
   "license": "MIT",
   "private": true,

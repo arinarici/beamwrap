@@ -64,9 +64,9 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
      the parts back, also after you reopen the project. The part you have selected keeps its content.
    - *Follow the shape.* The app reads from the photo how near each spot of the object is and which way
      it faces. Six effects are made from that: contours, depth scan, liquid, chrome, moving light and
-     rainbow. The other effects bend and flow over the object with the *Follow the surface* slider.
-     The panel shows what was read. It works best on objects with some shape to them, photographed
-     large and evenly lit; on a flat wall there is little to follow.
+     rainbow. With the *Follow the surface* slider, the patterns of the other effects sink into hollows
+     and rise over bumps. The panel shows what was read. It works best on objects with some shape to
+     them, photographed large and evenly lit; on a flat wall there is little to follow.
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
 
@@ -128,9 +128,10 @@ npm run dev
 ### Where things are
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
-  bend grid), `align.ts` (which masks move together), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
-  (what a mask shows and when), `place.ts` (where a picture sits in its mask), `relief.ts` (from
-  depth to the way a surface faces), `history.ts` (undo).
+  bend grid), `align.ts` (which masks move together), `shape.ts` (pen outlines), `mask.ts` (layers,
+  brush, distance field), `content.ts` (what a mask shows and when), `place.ts` (where a picture sits
+  in its mask), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
+  `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
   (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`),
@@ -146,8 +147,6 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
-- [ ] *Waves* fills the whole mask at every *Size*: smaller means more and finer lines from edge to edge. Today its six lines shrink towards the middle and leave the rest dark. The path of *Moving light* shrinks the same way
-- [ ] *Follow the surface* makes a hollow look hollow. The depth and normal maps get the sound hole of a guitar right (farther away, facing inwards), but ordinary effects only push the pattern along the normal, by up to ten times the radius of the hole. The pattern folds over itself there and looks like a glass ball. Shift it by depth instead, so that lines dip into a hollow and rise over a bump, and keep any drift too small to fold
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 - [ ] Webcam calibration
