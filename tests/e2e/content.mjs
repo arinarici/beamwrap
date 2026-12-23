@@ -172,7 +172,14 @@ await new Session().run(async (s) => {
   for (let i = 0; i < 3; i++) await s.menu('Undo')
   await page.waitForTimeout(100)
   assert.deepEqual((await items())[1].content.place, { x: 0, y: 0, zoom: 0.5 })
-  s.ok('a picture on top can be moved, resized and nudged; each is one undo step')
+  await page.mouse.move(...middle)
+  await page.mouse.wheel(0, -100)
+  await page.waitForTimeout(150)
+  const scrolled = (await items())[1].content.place
+  assert.ok(scrolled.zoom > 0.55 && scrolled.x === 0, JSON.stringify(scrolled))
+  await s.menu('Undo')
+  await page.waitForTimeout(100)
+  s.ok('a picture on top can be moved, resized, nudged and scrolled bigger; each is one undo step')
 
   await page.locator('.raise:not(:disabled)').click()
   await page.waitForTimeout(100)
