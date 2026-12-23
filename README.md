@@ -143,6 +143,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
+- [ ] Align like another mask: a mask drawn on an object that is already aligned takes on that mask's alignment, bend included, and any mask can be told to follow another one. Today it starts from the shared alignment, and clicking a mask under *What to align* detaches it right away
 - [ ] Rotate: turn an image, video or text inside its mask, with a handle in the preview and a slider, snapping to straight
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
