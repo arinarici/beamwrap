@@ -49,6 +49,55 @@ const colorShare = (page, [r, g, b]) =>
     [r, g, b]
   )
 
+const redShare = (c) => {
+  const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+  ctx.drawImage(c, 0, 0)
+  const d = ctx.getImageData(0, 0, c.width, c.height).data
+  let n = 0
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] < 15 && d[i + 2] < 15) n++
+  return n / (d.length / 4)
+}
+
+const solidPicture = (page, color) =>
+  page.evaluate((color) => {
+    const c = document.createElement('canvas')
+    c.width = 400
+    c.height = 300
+    const x = c.getContext('2d')
+    x.fillStyle = color
+    x.fillRect(0, 0, 400, 300)
+    return c.toDataURL('image/png').split(',')[1]
+  }, color)
+
+/** Two seconds: blue, then yellow. */
+const recordVideo = (page) =>
+  page.evaluate(async () => {
+    const c = document.createElement('canvas')
+    c.width = 640
+    c.height = 360
+    const x = c.getContext('2d')
+    const recorder = new MediaRecorder(c.captureStream(30), { mimeType: 'video/mp4;codecs=avc1.42E01E' })
+    const parts = []
+    recorder.ondataavailable = (e) => parts.push(e.data)
+    const stopped = new Promise((r) => (recorder.onstop = r))
+    const begin = performance.now()
+    recorder.start()
+    await new Promise((done) => {
+      const paint = () => {
+        const t = performance.now() - begin
+        x.fillStyle = t < 1000 ? '#0000ff' : '#ffff00'
+        x.fillRect(0, 0, 640, 360)
+        if (t < 2000) requestAnimationFrame(paint)
+        else done()
+      }
+      paint()
+    })
+    recorder.stop()
+    await stopped
+    const bytes = new Uint8Array(await new Blob(parts).arrayBuffer())
+    return bytes.toBase64()
+  })
+
 const drawPhoto = (page) =>
   page.evaluate(() => {
     const c = document.createElement('canvas')
@@ -271,6 +320,119 @@ try {
   assert.ok(black + cyan + pink > 0.98, `stray light in show mode: ${1 - black - cyan - pink}`)
   await projector.screenshot({ path: `${shots}/5-projector-show.png` })
   ok('Space switches to Show mode: masks only, no guides')
+
+  // ---- Content ----
+  await page.getByRole('navigation').getByRole('button', { name: /Content/ }).click()
+  const content = async (mask) => (await save()).masks[mask].items
+  await page.locator('.mask-list').getByRole('button', { name: 'Mask 2' }).click()
+  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${shots}/6-content.png` })
+  const frames = []
+  for (let i = 0; i < 2; i++) {
+    frames.push(await projector.locator('canvas').evaluate((c) => c.toDataURL()))
+    await projector.waitForTimeout(150)
+  }
+  assert.notEqual(frames[0], frames[1], 'the effect stands still on the projector')
+  await page.getByRole('slider', { name: 'Speed' }).fill('80')
+  assert.deepEqual((await content(1))[0].content, { kind: 'effect', effect: 'fire', color: '#ff5a14', speed: 80, intensity: 50, size: 50 })
+  ok('an effect runs on the projector and its sliders are saved')
+
+  const timeline = page.locator('.timeline')
+  const add = async (kind) => {
+    await timeline.getByRole('button', { name: 'Add' }).click()
+    await page.locator('.kinds').getByRole('button', { name: kind }).click()
+  }
+  const shows = async (color, what, enough = 0.02) => {
+    let share = 0
+    for (const end = Date.now() + 8000; Date.now() < end && share < enough; ) {
+      share = await colorShare(projector, color)
+      if (share < enough) await projector.waitForTimeout(50)
+    }
+    assert.ok(share >= enough, `${what} is not on the projector (${share})`)
+  }
+  await add('Text')
+  await page.getByRole('textbox', { name: 'Text' }).fill('MERHABA ĞÜŞİÖÇ')
+  await page.keyboard.press('Space')
+  await page.locator('input[type=color]').fill('#00ff00')
+  await page.getByRole('slider', { name: 'Size' }).fill('60')
+  await page.getByRole('button', { name: 'Left', exact: true }).click()
+  await shows([0, 255, 0], 'text', 0.003)
+  assert.match((await content(1))[1].content.text, /ĞÜŞİÖÇ $/)
+  ok('text can be typed, colored and scrolled')
+
+  const picture = join(work, 'Red.png')
+  writeFileSync(picture, Buffer.from(await solidPicture(page, '#ff0000'), 'base64'))
+  await stubDialogs(picture, join(work, 'My wall.pmap'))
+  await add('Image')
+  await shows([255, 0, 0], 'image')
+  ok('an image can be added')
+
+  const recorded = join(work, 'recorded.mp4')
+  const video = join(work, 'Clip 1.mov')
+  writeFileSync(recorded, Buffer.from(await recordVideo(page), 'base64'))
+  execFileSync('/usr/bin/avconvert', ['--preset', 'PresetHighestQuality', '--source', recorded, '--output', video], { stdio: 'ignore' })
+  await stubDialogs(video, join(work, 'My wall.pmap'))
+  await add('Video')
+  await page.locator('.clip').nth(3).waitFor()
+  const player = await projector.locator('canvas').evaluateHandle((c) => c)
+  await projector.waitForFunction(
+    (c) => {
+      const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      let blue = 0
+      let yellow = 0
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] < 60 && d[i + 1] < 60 && d[i + 2] > 200) blue++
+        if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] < 90) yellow++
+      }
+      window.seen ??= {}
+      if (blue > d.length / 400) window.seen.blue = true
+      if (yellow > d.length / 400) window.seen.yellow = true
+      return window.seen.blue && window.seen.yellow
+    },
+    player
+  )
+  const clip = (await content(1))[3]
+  assert.equal(clip.content.path, video)
+  assert.ok(clip.duration >= 1 && clip.duration <= 3, `video length ${clip.duration}`)
+  ok('a MOV video plays on the projector')
+
+  await page.getByRole('button', { name: 'Remove from mask' }).click()
+  await menu('Undo')
+  await page.waitForTimeout(100)
+  assert.equal(await page.locator('.clip').count(), 4)
+  await page.locator('.clip').nth(2).click()
+  await page.getByRole('button', { name: 'Earlier' }).click()
+  await page.waitForTimeout(100)
+  assert.deepEqual((await content(1)).map((i) => i.content.kind), ['effect', 'image', 'text', 'video'])
+  for (const [i, seconds] of [[0, 1], [1, 2], [2, 1]]) {
+    await page.locator('.clip').nth(i).click()
+    await page.getByRole('slider', { name: 'Time on screen' }).fill(String(seconds))
+  }
+  await page.getByRole('button', { name: 'Wipe' }).click()
+  await page.getByRole('button', { name: 'Play all' }).click()
+  await shows([255, 0, 0], 'the image in the sequence')
+  await page.screenshot({ path: `${shots}/7-timeline.png` })
+  await shows([0, 255, 0], 'the text in the sequence', 0.003)
+  await shows([255, 0, 0], 'the image, second time around')
+  ok('items can be reordered and play in turn, over and over')
+
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'e2e' })))
+  await page.locator('#e2e').setInputFiles(picture)
+  await page.locator('.mask-list').getByRole('button', { name: 'Mask 1' }).click()
+  await page.evaluate(() => {
+    const input = document.querySelector('#e2e')
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(input.files[0])
+    document.querySelector('.app').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+    input.remove()
+  })
+  await page.locator('.clip').waitFor()
+  assert.deepEqual((await save()).masks.map((m) => m.items.length), [1, 4])
+  ok('a picture dropped here becomes content and leaves the wall photo alone')
+
   const reference = await save()
   assert.ok(statSync(join(work, 'My wall.pmap')).size > 10000)
   await page.waitForTimeout(1500)
@@ -281,7 +443,15 @@ try {
   await page.locator('.projector').waitFor()
   await stubDialogs(join(work, 'My wall.pmap'), join(work, 'My wall.pmap'))
   assert.deepEqual(await save(), reference)
-  ok('restart restores the project from autosave')
+  ok('restart restores the project and its content from autosave')
+  await page.waitForTimeout(400)
+  assert.ok((await page.locator('.projector canvas').evaluate(redShare)) > 0.02, 'the saved image is not shown')
+  rmSync(join(work, 'Clip 1.mov'))
+  await page.locator('.mask-list').getByRole('button', { name: 'Mask 2' }).click()
+  await page.locator('.clip').nth(3).click()
+  await page.getByText('This video was moved, renamed or deleted.').waitFor()
+  problems.splice(0, problems.length, ...problems.filter((p) => !/404/.test(p)))
+  ok('a video that has gone missing is pointed out')
   await page.getByRole('navigation').getByRole('button', { name: /Mask/ }).click()
   await page.getByRole('button', { name: 'New mask' }).click()
   await page.getByRole('button', { name: 'Click to select' }).click()

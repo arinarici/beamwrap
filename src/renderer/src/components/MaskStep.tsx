@@ -6,7 +6,7 @@ import type { Surface } from '../../../shared/surface'
 import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
 import {
-  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, editLayers, patchMask, removeMask, set,
+  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, goTo, editLayers, patchMask, removeMask, set,
   setGuess, useStore, warmUp
 } from '../store'
 import type { Tool } from '../store'
@@ -182,7 +182,7 @@ function MaskCanvas(): React.JSX.Element {
             photoSize={photo}
             photo={photo.bitmap}
             fields={new Map(doc.masks.map((m) => [m.id, distanceField(m.layers)]))}
-            items={items}
+            items={() => items}
           />
           <svg className="mask-overlay" viewBox={`0 0 ${photo.width} ${photo.height}`}>
             {stroke && (
@@ -330,7 +330,7 @@ function MaskPanel(): React.JSX.Element {
           </section>
         )}
       </div>
-      <button className="big primary" disabled={!doc.masks.length} onClick={() => set({ step: 'align' })}>
+      <button className="big primary" disabled={!doc.masks.length} onClick={() => goTo('align')}>
         {t.mask.next}
       </button>
     </aside>

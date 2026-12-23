@@ -1,0 +1,113 @@
+import type { Content, Item } from '../../../shared/content'
+
+type TextContent = Extract<Content, { kind: 'text' }>
+
+/** Address of a video on this Mac, served by the app itself. */
+export const videoUrl = (path: string): string => `media://local/?path=${encodeURIComponent(path)}`
+
+function wrap(ctx: OffscreenCanvasRenderingContext2D, text: string, width: number): string[] {
+  return text.split('\n').flatMap((paragraph) => {
+    const lines: string[] = []
+    let line = ''
+    for (const word of paragraph.split(' ')) {
+      const longer = line ? `${line} ${word}` : word
+      if (line && ctx.measureText(longer).width > width) {
+        lines.push(line)
+        line = word
+      } else line = longer
+    }
+    return [...lines, line]
+  })
+}
+
+/**
+ * Draws text to fill a mask `aspect` times as wide as it is high. Scrolling
+ * text becomes one long strip that repeats without a seam.
+ */
+export function drawText(content: TextContent, aspect: number): OffscreenCanvas {
+  const scrolls = content.scroll !== 'off'
+  let height = Math.round(Math.min(1080, 2560 / aspect))
+  const canvas = new OffscreenCanvas(1, 1)
+  const ctx = canvas.getContext('2d')!
+  const share = 0.05 + (content.size / 100) * 0.9
+  const font = (): string => `700 ${Math.round(height * share)}px "${content.font}", "Helvetica Neue", sans-serif`
+  const single = content.text.replaceAll('\n', '   ')
+  ctx.font = font()
+  let width = Math.round(height * aspect)
+  if (scrolls) {
+    const strip = (): number => Math.max(ctx.measureText(single).width + height * 0.8, height * aspect)
+    if (strip() > 8192) {
+      height = Math.floor((height * 8192) / strip())
+      ctx.font = font()
+    }
+    width = Math.min(Math.ceil(strip()), 8192)
+  }
+  canvas.width = Math.max(width, 2)
+  canvas.height = Math.max(height, 2)
+  // Resizing resets the context.
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.font = font()
+  ctx.fillStyle = content.color
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const lines = scrolls ? [single] : wrap(ctx, content.text, width * 0.94)
+  const lineHeight = height * share * 1.15
+  lines.forEach((line, i) => ctx.fillText(line, width / 2, height / 2 + (i - (lines.length - 1) / 2) * lineHeight))
+  return canvas
+}
+
+/** One hidden player per video item, kept in time with the show's clock. */
+export class VideoPool {
+  private players = new Map<string, { path: string; video: HTMLVideoElement }>()
+
+  /** Loads the videos of `items` ahead of time and lets go of all others. */
+  sync(items: Item[]): void {
+    const wanted = new Map(items.flatMap((i) => (i.content.kind === 'video' ? [[i.id, i.content.path] as const] : [])))
+    for (const [id, { path, video }] of this.players)
+      if (wanted.get(id) !== path) {
+        video.removeAttribute('src')
+        video.load()
+        this.players.delete(id)
+      }
+    for (const [id, path] of wanted) {
+      if (this.players.has(id)) continue
+      const video = document.createElement('video')
+      // The projector and the preview play the same file: no sound, or it would echo.
+      video.muted = true
+      video.loop = true
+      video.playsInline = true
+      video.preload = 'auto'
+      video.crossOrigin = 'anonymous'
+      video.src = videoUrl(path)
+      this.players.set(id, { path, video })
+    }
+  }
+
+  /** The player for an item that is on screen, or null until it has a picture. */
+  frame(id: string, local: number): HTMLVideoElement | null {
+    const video = this.players.get(id)?.video
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null
+    if (video.paused) void video.play().catch(() => {})
+    const { duration } = video
+    if (Number.isFinite(duration) && duration > 0 && !video.seeking) {
+      const want = local % duration
+      const off = Math.abs(video.currentTime - want)
+      if (Math.min(off, duration - off) > 0.4) video.currentTime = want
+    }
+    return video
+  }
+
+  /** Stops players that are not on screen, rewound so their next turn starts without a gap. */
+  rest(active: Set<string>): void {
+    for (const [id, { video }] of this.players) {
+      if (active.has(id) || video.paused) continue
+      video.pause()
+      video.currentTime = 0
+    }
+  }
+
+  dispose(): void {
+    this.sync([])
+  }
+}

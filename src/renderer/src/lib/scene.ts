@@ -1,14 +1,24 @@
+import { showingAt } from '../../../shared/content'
+import type { Item } from '../../../shared/content'
 import type { Surface } from '../../../shared/surface'
 import type { Scene } from '../../../shared/types'
-import type { DrawItem } from './gl'
+import type { ContentDraw, DrawItem } from './gl'
 
 /** The alignment being edited. */
 export function activeSurface(scene: Pick<Scene, 'masks' | 'shared' | 'activeMaskId'>): Surface | null {
   return scene.masks.find((m) => m.id === scene.activeMaskId)?.own ?? scene.shared
 }
 
-/** What the projector shows. The control panel's preview draws the same list. */
-export function projectorItems(scene: Scene): DrawItem[] {
+/** Every item that may come up, so videos can load ahead. */
+export const allItems = (scene: Scene): Item[] => scene.masks.flatMap((m) => m.items)
+
+/** Whether the picture changes by itself. */
+export function isAnimated(scene: Scene): boolean {
+  return scene.mode === 'show' && scene.masks.some((m) => m.visible && m.items.length > 0)
+}
+
+/** What the projector shows at clock time `now`. The control panel's preview draws the same list. */
+export function projectorItems(scene: Scene, now: number): DrawItem[] {
   const active = activeSurface(scene)
   if (!scene.shared || !active) return []
   const aligning = scene.mode === 'align'
@@ -16,6 +26,23 @@ export function projectorItems(scene: Scene): DrawItem[] {
   if (aligning && scene.photoOpacity > 0) items.push({ kind: 'photo', surface: active, opacity: scene.photoOpacity })
   for (const m of scene.masks) {
     if (!m.visible) continue
+    const showing = aligning || !m.frame ? null : showingAt(m.items, now - scene.startedAt, scene.hold)
+    if (showing && m.frame) {
+      const base = {
+        kind: 'content' as const,
+        maskId: m.id,
+        surface: m.own ?? scene.shared,
+        grow: m.grow,
+        feather: m.feather,
+        frame: m.frame
+      }
+      const layer = (item: Item, local: number, reveal: number, wipe: boolean): ContentDraw => ({
+        ...base, itemId: item.id, content: item.content, local, reveal, wipe
+      })
+      if (showing.from) items.push(layer(showing.from.item, showing.from.local, 1, false))
+      items.push(layer(showing.item, showing.local, showing.reveal, showing.item.transition === 'wipe'))
+      continue
+    }
     items.push({
       kind: 'mask',
       id: m.id,

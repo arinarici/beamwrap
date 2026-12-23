@@ -6,7 +6,7 @@ import type { Scene } from '../../shared/types'
 import { PointsOverlay } from './components/PointsOverlay'
 import { SceneCanvas } from './components/SceneCanvas'
 import type { DistanceField } from './lib/gl'
-import { activeSurface, projectorItems } from './lib/scene'
+import { activeSurface, allItems, isAnimated, projectorItems } from './lib/scene'
 import './style.css'
 
 const viewSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight })
@@ -15,12 +15,15 @@ function Output(): React.JSX.Element {
   const [scene, setScene] = useState<Scene | null>(null)
   const [photo, setPhoto] = useState<ImageBitmap | null>(null)
   const [fields, setFields] = useState(new Map<string, DistanceField>())
+  const [images, setImages] = useState(new Map<string, ImageBitmap>())
   const [size, setSize] = useState(viewSize)
 
   useEffect(() => {
     let latest = 0
     const off = window.api.onToOutput((m) => {
       if (m.type === 'scene') setScene(m.scene)
+      else if (m.type === 'image')
+        void createImageBitmap(new Blob([m.data as BlobPart])).then((b) => setImages((i) => new Map(i).set(m.id, b)))
       else if (m.type === 'mask')
         setFields((f) => new Map(f).set(m.id, { width: m.width, height: m.height, data: m.distance }))
       else {
@@ -59,7 +62,10 @@ function Output(): React.JSX.Element {
         photoSize={scene.photo}
         photo={photo}
         fields={fields}
-        items={projectorItems(scene)}
+        images={images}
+        upcoming={allItems(scene)}
+        items={(now) => projectorItems(scene, now)}
+        animated={isAnimated(scene)}
       />
       {aligning && surface && scene.masks.length > 0 && (
         <PointsOverlay

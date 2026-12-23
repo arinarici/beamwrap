@@ -1,4 +1,4 @@
-import { set, useStore } from '../store'
+import { goTo, useStore } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 
@@ -17,7 +17,7 @@ export function PhotoStep({ onChoose, onOpen }: Props): React.JSX.Element {
         <p>{photo ? t.photo.replaceHint : t.photo.hint}</p>
         <div className="row">
           {photo && (
-            <button className="big primary" onClick={() => set({ step: 'mask' })}>
+            <button className="big primary" onClick={() => goTo('mask')}>
               {t.photo.next}
             </button>
           )}

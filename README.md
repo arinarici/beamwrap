@@ -3,14 +3,17 @@
 Projection mapping for macOS that anyone can use. Take a photo, click the object, drag four
 corners until the light lands on it. Everything runs on your Mac, with no account and no cloud.
 
-> **Status: phase 1.** Masking and alignment work. Images, video, text and shaders come next;
-> for now, Show mode fills each mask with its color.
+> **Status.** Masking, alignment and content work. Effects that follow an object's depth come next.
 
 ## Screenshots
 
 | Make a mask | Align it |
 | --- | --- |
 | ![Selecting a guitar and a box in the photo](docs/screenshots/2-mask.png) | ![Dragging corners in the control panel](docs/screenshots/3-align.png) |
+
+| Choose what it shows | Play several things in turn |
+| --- | --- |
+| ![Fire on the box, with its sliders](docs/screenshots/6-content.png) | ![Four items on the timeline](docs/screenshots/7-timeline.png) |
 
 | Projector, Align mode | Projector, Show mode |
 | --- | --- |
@@ -32,7 +35,17 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
    - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
-5. Press **Space** for Show mode.
+5. **Content.** Choose what each mask shows: one of 12 moving effects, an image, a video, text or a
+   plain color. You can also drop an image or video onto the window. Everything takes on the
+   surface's perspective by itself.
+   - Press *Add* for more items. They play one after the other and start again; set how long each
+     stays and how it appears. *Play all* runs the show from the start.
+   - While you edit an item, it stays on screen.
+6. **Space** switches between the show and the alignment guides at any time.
+
+Videos: MP4, MOV and WebM, up to what your Mac can decode (H.264 is the safe choice; ProRes does not
+play). They loop, without sound. A project remembers where a video is rather than copying it, so
+keep the file in place. Images are stored in the project.
 
 ### Keys
 
@@ -84,17 +97,20 @@ npm run dev
 ### Where things are
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
-  bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `history.ts`
-  (undo).
-- `src/main`: windows, displays, files, model download.
+  bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
+  (what a mask shows and when), `history.ts` (undo).
+- `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
-  (`lib/gl.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).
+  (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).
+
+To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
+`src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders.
 
 ## Roadmap
 
 - [x] Phase 1: automatic masking, perspective matching
-- [ ] Depth and normal maps
-- [ ] Content per mask: images, text, video, shaders, timeline
+- [x] Content per mask: images, text, video, effects, timeline
+- [ ] Depth and normal maps, with effects that use them
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Webcam calibration
 

@@ -1,8 +1,31 @@
+import type { Content, EffectId } from '../../../shared/content'
+import { adjugate, rectQuad, unitToQuad } from '../../../shared/geometry'
+import type { Mat3, Quad } from '../../../shared/geometry'
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
+import { EFFECT_SOURCE } from './effects'
+import { VideoPool, drawText } from './media'
 
 export interface DistanceField extends Size {
   data: Float32Array
+}
+
+/** Shows an item inside a mask. */
+export interface ContentDraw {
+  kind: 'content'
+  maskId: string
+  itemId: string
+  surface: Surface
+  grow: number
+  feather: number
+  /** Where the content's own corners sit in the photo. */
+  frame: Quad
+  content: Content
+  /** Seconds since the item came on. */
+  local: number
+  /** 0..1, less than 1 while it takes over from the item below it. */
+  reveal: number
+  wipe: boolean
 }
 
 export type DrawItem =
@@ -19,6 +42,7 @@ export type DrawItem =
       /** Line width in canvas pixels, 0 for none. */
       outline: number
     }
+  | ContentDraw
 
 const VERTEX = `#version 300 es
 in vec2 aUv;
@@ -31,16 +55,16 @@ void main() {
   gl_Position = vec4(2.0 * aPos.x - aPos.z, aPos.z - 2.0 * aPos.y, 0.0, aPos.z);
 }`
 
-const FRAGMENT = `#version 300 es
+const GUIDES = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uTex;
+uniform sampler2D uMask;
 uniform bool uIsPhoto;
 uniform vec3 uColor;
 uniform float uOpacity, uGrow, uFeather, uOutline;
 void main() {
-  vec4 texel = texture(uTex, vUv);
+  vec4 texel = texture(uMask, vUv);
   if (uIsPhoto) {
     outColor = vec4(texel.rgb * uOpacity, uOpacity);
     return;
@@ -56,38 +80,126 @@ void main() {
   outColor = vec4(uColor * a, a);
 }`
 
+/** `skip` saves work outside the mask. Pictures must not: it upsets their mipmaps along the edge. */
+const contentShader = (body: string, skip: boolean): string => `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uMask, uPicture;
+uniform mat3 uFrame;
+uniform vec3 uColor;
+uniform float uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
+uniform float uPictureAspect, uShift;
+uniform bool uWipe, uWholeFrame, uFit;
+
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float sum = 0.0, part = 0.5;
+  for (int i = 0; i < 5; i++) {
+    sum += part * noise(p);
+    p = mat2(1.6, 1.2, -1.2, 1.6) * p;
+    part *= 0.5;
+  }
+  return sum;
+}
+// Turns a color around the grey axis; 1.0 is a full turn.
+vec3 shiftHue(vec3 c, float turn) {
+  float a = turn * 6.2831853, s = sin(a), k = cos(a);
+  vec3 axis = vec3(0.57735);
+  return max(c * k + cross(axis, c) * s + axis * dot(axis, c) * (1.0 - k), 0.0);
+}
+vec3 effect(vec2 uv, vec2 p, float t, float edge) {${body}
+}
+
+void main() {
+  vec3 q = uFrame * vec3(vUv, 1.0);
+  vec2 uv = q.xy / q.z;
+  float a = 1.0;
+  float edge;
+  if (uWholeFrame) {
+    vec2 side = min(uv, 1.0 - uv) * vec2(uAspect, 1.0);
+    edge = min(side.x, side.y);
+  } else {
+    float raw = texture(uMask, vUv).r;
+    float soft = max(uFeather * 0.5, max(fwidth(raw), 1e-4) * 0.5);
+    a = 1.0 - smoothstep(-soft, soft, raw - uGrow);
+    edge = (uGrow - raw) * uPhotoToFrame;
+  }
+  float front = uReveal * 1.08;
+  a *= uWipe ? 1.0 - smoothstep(front - 0.08, front, uv.x) : uReveal;
+${skip ? '  if (a <= 0.0) discard;' : ''}
+  vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
+  outColor = vec4(clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0) * a, a);
+}`
+
+const SOLID = 'return uColor;'
+
+const PICTURE = `
+  vec2 s = uv;
+  float ratio = uAspect / uPictureAspect;
+  if ((ratio > 1.0) == uFit) s.x = (uv.x - 0.5) * ratio + 0.5;
+  else s.y = (uv.y - 0.5) / ratio + 0.5;
+  vec3 c = texture(uPicture, s).rgb;
+  bool outside = s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0;
+  return uFit && outside ? vec3(0.0) : c;`
+
+const STRIP = `
+  return texture(uPicture, vec2(uv.x * uAspect / uPictureAspect + uShift, uv.y)).rgb;`
+
 const STEPS = 48
+
+const UNIT = rectQuad(0, 0, 1, 1)
+const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: true }
 
 function parseColor(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
 
+/** Width over height of a quad, from the average length of opposite sides. */
+export function quadAspect([a, b, c, d]: Quad): number {
+  const side = (p: { x: number; y: number }, q: { x: number; y: number }): number => Math.hypot(p.x - q.x, p.y - q.y)
+  return (side(a, b) + side(d, c)) / (side(a, d) + side(b, c))
+}
+
+interface Program {
+  handle: WebGLProgram
+  at: (name: string) => WebGLUniformLocation | null
+}
+
+interface Picture {
+  texture: WebGLTexture
+  aspect: number
+}
+
 export class SceneRenderer {
   private gl: WebGL2RenderingContext
-  private program: WebGLProgram
-  private uniforms = new Map<string, WebGLUniformLocation | null>()
+  private programs = new Map<string, Program>()
   private positions: WebGLBuffer
   private photo: { source: ImageBitmap; texture: WebGLTexture } | null = null
   private masks = new Map<string, { source: Float32Array; texture: WebGLTexture }>()
+  private images = new Map<string, Picture & { source: ImageBitmap }>()
+  private texts = new Map<string, Picture>()
+  private videos = new Map<string, Picture & { shown: number }>()
+  /** Effect time adds up frame by frame, so moving the Speed slider never makes it jump. */
+  private clocks = new Map<string, { value: number; last: number }>()
+  private mesh: Surface | null = null
+  private blank: WebGLTexture
+  readonly pool = new VideoPool()
 
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: true })
     if (!gl) throw new Error('WebGL2 is not available')
     this.gl = gl
-    const program = gl.createProgram()
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader')
-      gl.attachShader(program, shader)
-    }
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'link')
-    this.program = program
-    gl.useProgram(program)
-
     const uv: number[] = []
     const index: number[] = []
     for (let y = 0; y <= STEPS; y++)
@@ -98,32 +210,84 @@ export class SceneRenderer {
           index.push(i, i + 1, i + STEPS + 1, i + 1, i + STEPS + 2, i + STEPS + 1)
         }
       }
-    const attribute = (name: string, size: number, data: Float32Array | null): WebGLBuffer => {
+    const attribute = (location: number, size: number, data: Float32Array | null): WebGLBuffer => {
       const buffer = gl.createBuffer()
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
       if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-      const location = gl.getAttribLocation(program, name)
       gl.enableVertexAttribArray(location)
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0)
       return buffer
     }
-    attribute('aUv', 2, new Float32Array(uv))
-    this.positions = attribute('aPos', 3, null)
+    attribute(0, 2, new Float32Array(uv))
+    this.positions = attribute(1, 3, null)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    this.blank = this.texture()
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
   }
 
-  private texture(): WebGLTexture {
+  /** Compiled the first time it is needed. */
+  private use(name: 'guides' | 'solid' | 'picture' | 'strip' | EffectId): Program {
+    const { gl } = this
+    let program = this.programs.get(name)
+    if (!program) {
+      const source =
+        name === 'guides'
+          ? GUIDES
+          : contentShader(
+              name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name],
+              name !== 'picture' && name !== 'strip'
+            )
+      const handle = gl.createProgram()
+      for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]] as const) {
+        const shader = gl.createShader(type)!
+        gl.shaderSource(shader, text)
+        gl.compileShader(shader)
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+          throw new Error(`${name}: ${gl.getShaderInfoLog(shader)}`)
+        gl.attachShader(handle, shader)
+      }
+      gl.bindAttribLocation(handle, 0, 'aUv')
+      gl.bindAttribLocation(handle, 1, 'aPos')
+      gl.linkProgram(handle)
+      if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw new Error(`${name}: ${gl.getProgramInfoLog(handle)}`)
+      const locations = new Map<string, WebGLUniformLocation | null>()
+      program = {
+        handle,
+        at: (uniform) => {
+          if (!locations.has(uniform)) locations.set(uniform, gl.getUniformLocation(handle, uniform))
+          return locations.get(uniform)!
+        }
+      }
+      gl.useProgram(handle)
+      gl.uniform1i(program.at('uMask'), 0)
+      gl.uniform1i(program.at('uPicture'), 1)
+      this.programs.set(name, program)
+    }
+    gl.useProgram(program.handle)
+    return program
+  }
+
+  private texture(wrap: number = this.gl.CLAMP_TO_EDGE): WebGLTexture {
     const gl = this.gl
     const texture = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     return texture
+  }
+
+  private upload(source: TexImageSource, mipmaps: boolean): void {
+    const { gl } = this
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    if (!mipmaps) return
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   }
 
   setPhoto(source: ImageBitmap | null): void {
@@ -132,8 +296,7 @@ export class SceneRenderer {
     this.photo = null
     if (!source) return
     const texture = this.texture()
-    const { gl } = this
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    this.upload(source, false)
     this.photo = { source, texture }
   }
 
@@ -152,39 +315,195 @@ export class SceneRenderer {
     }
   }
 
-  draw(size: Size, photo: Size, items: DrawItem[]): void {
+  setImages(images: Map<string, ImageBitmap>): void {
+    for (const [id, old] of this.images)
+      if (images.get(id) !== old.source) {
+        this.gl.deleteTexture(old.texture)
+        this.images.delete(id)
+      }
+    for (const [id, source] of images) {
+      if (this.images.has(id)) continue
+      const texture = this.texture()
+      this.upload(source, true)
+      this.images.set(id, { source, texture, aspect: source.width / source.height })
+    }
+  }
+
+  /** `now` is in seconds and only has to move forward. */
+  draw(size: Size, photo: Size, items: DrawItem[], now: number): void {
+    const { gl } = this
+    this.begin(size)
+    const usedTexts = new Set<string>()
+    const usedItems = new Set<string>()
+    for (const item of items) {
+      if (item.kind === 'content') {
+        const mask = this.masks.get(item.maskId)?.texture
+        if (!mask) continue
+        this.place(item.surface, photo)
+        const frame = item.frame.map((p) => ({ x: p.x / photo.width, y: p.y / photo.height })) as Quad
+        const [a, b, c, d] = item.frame
+        const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
+        usedItems.add(item.itemId)
+        this.content(item, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, now, usedTexts)
+        continue
+      }
+      const texture = item.kind === 'photo' ? this.photo?.texture : this.masks.get(item.id)?.texture
+      if (!texture) continue
+      const { at } = this.use('guides')
+      this.place(item.surface, photo)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.uniform1i(at('uIsPhoto'), item.kind === 'photo' ? 1 : 0)
+      gl.uniform1f(at('uOpacity'), item.kind === 'photo' ? item.opacity : item.fill)
+      if (item.kind === 'mask') {
+        gl.uniform3f(at('uColor'), ...parseColor(item.color))
+        gl.uniform1f(at('uGrow'), item.grow)
+        gl.uniform1f(at('uFeather'), item.feather)
+        gl.uniform1f(at('uOutline'), item.outline)
+      }
+      this.triangles()
+    }
+    this.pool.rest(usedItems)
+    for (const [key, { texture }] of this.texts)
+      if (!usedTexts.has(key)) {
+        gl.deleteTexture(texture)
+        this.texts.delete(key)
+      }
+    for (const [id, { texture }] of this.videos)
+      if (!usedItems.has(id)) {
+        gl.deleteTexture(texture)
+        this.videos.delete(id)
+      }
+    for (const id of this.clocks.keys()) if (!usedItems.has(id)) this.clocks.delete(id)
+  }
+
+  /** Small samples side by side, for choosing an effect. */
+  drawTiles(
+    size: Size,
+    tiles: { x: number; y: number; width: number; height: number; id: string; content: Content }[],
+    now: number,
+    background: string
+  ): void {
+    const { gl } = this
+    this.begin(size, background)
+    this.place(WHOLE, { width: 1, height: 1 })
+    for (const { x, y, width, height, id, content } of tiles) {
+      gl.viewport(x, size.height - y - height, width, height)
+      const draw = { itemId: id, content, local: 0, reveal: 1, wipe: false, grow: 0, feather: 0 }
+      this.content(draw, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, now, new Set())
+    }
+  }
+
+  private begin(size: Size, background = '#000000'): void {
     const { gl, canvas } = this
     if (canvas.width !== size.width || canvas.height !== size.height) {
       canvas.width = size.width
       canvas.height = size.height
     }
     gl.viewport(0, 0, size.width, size.height)
-    gl.clearColor(0, 0, 0, 1)
+    gl.clearColor(...parseColor(background), 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
-    let placed: Surface | null = null
-    for (const item of items) {
-      const texture = item.kind === 'photo' ? this.photo?.texture : this.masks.get(item.id)?.texture
-      if (!texture) continue
-      if (item.surface !== placed) this.place((placed = item.surface), photo)
-      gl.bindTexture(gl.TEXTURE_2D, texture)
-      gl.uniform1i(this.uniform('uIsPhoto'), item.kind === 'photo' ? 1 : 0)
-      gl.uniform1f(this.uniform('uOpacity'), item.kind === 'photo' ? item.opacity : item.fill)
-      if (item.kind === 'mask') {
-        gl.uniform3f(this.uniform('uColor'), ...parseColor(item.color))
-        gl.uniform1f(this.uniform('uGrow'), item.grow)
-        gl.uniform1f(this.uniform('uFeather'), item.feather)
-        gl.uniform1f(this.uniform('uOutline'), item.outline)
-      }
-      gl.drawElements(gl.TRIANGLES, STEPS * STEPS * 6, gl.UNSIGNED_SHORT, 0)
-    }
   }
 
-  private uniform(name: string): WebGLUniformLocation | null {
-    if (!this.uniforms.has(name)) this.uniforms.set(name, this.gl.getUniformLocation(this.program, name))
-    return this.uniforms.get(name)!
+  /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
+  private content(
+    item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'reveal' | 'wipe' | 'grow' | 'feather'>,
+    frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null, now: number, usedTexts: Set<string>
+  ): void {
+    const { gl } = this
+    const { content } = item
+    let program: Program
+    if (content.kind === 'color' || content.kind === 'effect') {
+      program = this.use(content.kind === 'color' ? 'solid' : content.effect)
+      gl.uniform3f(program.at('uColor'), ...parseColor(content.color))
+    } else {
+      const strip = content.kind === 'text' && content.scroll !== 'off'
+      const picture = this.picture(item.itemId, content, aspect, item.local, usedTexts)
+      program = this.use(picture ? (strip ? 'strip' : 'picture') : 'solid')
+      // Black until the picture is there.
+      gl.uniform3f(program.at('uColor'), 0, 0, 0)
+      if (picture) {
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, picture.texture)
+        gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
+        gl.uniform1i(program.at('uFit'), content.kind !== 'text' && content.fit === 'fit' ? 1 : 0)
+        if (strip) {
+          const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now)
+          const shift = ((travelled / picture.aspect) % 1) * (content.scroll === 'left' ? 1 : -1)
+          gl.uniform1f(program.at('uShift'), shift)
+        }
+      }
+    }
+    const { at } = program
+    const effect = content.kind === 'effect' ? content : null
+    gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now) : 0)
+    gl.uniform1f(at('uIntensity'), effect ? effect.intensity / 50 : 1)
+    gl.uniform1f(at('uSize'), effect ? 2 ** ((effect.size - 50) / 25) : 1)
+    gl.uniformMatrix3fv(at('uFrame'), true, frame)
+    gl.uniform1f(at('uAspect'), aspect)
+    gl.uniform1f(at('uPhotoToFrame'), mask ? 1 / mask.height : 0)
+    gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)
+    gl.uniform1f(at('uGrow'), item.grow)
+    gl.uniform1f(at('uFeather'), item.feather)
+    gl.uniform1f(at('uReveal'), item.reveal)
+    gl.uniform1i(at('uWipe'), item.wipe && item.reveal < 1 ? 1 : 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, mask?.texture ?? this.blank)
+    this.triangles()
+  }
+
+  private clock(id: string, rate: number, now: number): number {
+    const c = this.clocks.get(id) ?? { value: 0, last: now }
+    // After a pause, such as a hidden window, carry on instead of leaping ahead.
+    c.value += Math.min(Math.max(now - c.last, 0), 0.25) * rate
+    c.last = now
+    this.clocks.set(id, c)
+    return c.value
+  }
+
+  private picture(
+    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' }>, aspect: number, local: number, usedTexts: Set<string>
+  ): Picture | null {
+    const { gl } = this
+    if (content.kind === 'image') return this.images.get(content.imageId) ?? null
+    if (content.kind === 'text') {
+      const { speed: _speed, ...look } = content
+      const key = JSON.stringify([look, Math.round(aspect * 100)])
+      usedTexts.add(key)
+      let text = this.texts.get(key)
+      if (!text) {
+        const canvas = drawText(content, aspect)
+        const texture = this.texture(gl.REPEAT)
+        this.upload(canvas, true)
+        text = { texture, aspect: canvas.width / canvas.height }
+        this.texts.set(key, text)
+      }
+      return text
+    }
+    const frame = this.pool.frame(itemId, local)
+    let video = this.videos.get(itemId)
+    if (!frame) return video ?? null
+    if (!video) {
+      video = { texture: this.texture(), aspect: 1, shown: -1 }
+      this.videos.set(itemId, video)
+    }
+    if (video.shown !== frame.currentTime) {
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, video.texture)
+      this.upload(frame, false)
+      video.shown = frame.currentTime
+      video.aspect = frame.videoWidth / frame.videoHeight
+    }
+    return video
+  }
+
+  private triangles(): void {
+    this.gl.drawElements(this.gl.TRIANGLES, STEPS * STEPS * 6, this.gl.UNSIGNED_SHORT, 0)
   }
 
   private place(surface: Surface, photo: Size): void {
+    if (surface === this.mesh) return
+    this.mesh = surface
     const w = warper(surface)
     const data = new Float32Array((STEPS + 1) ** 2 * 3)
     for (let y = 0, i = 0; y <= STEPS; y++)
@@ -195,6 +514,7 @@ export class SceneRenderer {
   }
 
   dispose(): void {
+    this.pool.dispose()
     this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }

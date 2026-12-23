@@ -1,70 +1,27 @@
-import { useMemo, useRef } from 'react'
-import { surfaceLines, surfacePoints } from '../../../shared/surface'
+import { useMemo } from 'react'
 import type { GridSize, PointId } from '../../../shared/surface'
-import { projectorItems } from '../lib/scene'
 import {
-  currentScene, currentSurface, distanceField, dragPhotoPoint, dragPoint, followShared, giveOwnAlignment,
-  pointsToMask, resetAlignment, set, setGrid, useStore
+  currentSurface, dragPhotoPoint, followShared, giveOwnAlignment, goTo, pointsToMask, resetAlignment, set, setGrid,
+  useStore
 } from '../store'
 import { t } from '../strings'
 import { PointsOverlay } from './PointsOverlay'
-import { SceneCanvas } from './SceneCanvas'
+import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { Slider } from './Slider'
-import { useFit } from './useFit'
 
 const GRIDS: GridSize[] = [0, 4, 6]
 
 export function AlignStep(): React.JSX.Element {
   const state = useStore()
-  const { doc, mode, output, selected } = state
-  const photo = doc.photo!
-  const surface = currentSurface(state)
-  const frame = useRef<HTMLDivElement>(null)
-  const fit = useFit(frame, output.size)
-  const fields = useMemo(() => new Map(doc.masks.map((m) => [m.id, distanceField(m.layers)])), [doc.masks])
-
-  if (!doc.masks.length || !surface)
-    return (
-      <main className="photo-step">
-        <div className="drop-zone">
-          <h1>{t.align.noMask}</h1>
-          <div className="row">
-            <button className="big primary" onClick={() => set({ step: 'mask' })}>
-              {t.align.backToMask}
-            </button>
-          </div>
-        </div>
-      </main>
-    )
-
+  if (!state.doc.masks.length || !currentSurface(state)) return <NoMaskYet text={t.align.noMask} />
   return (
     <main className="workspace">
       <section className="stage-column">
         <div className="stage-title">
           <h2>{t.align.projector}</h2>
-          <p className="hint">{mode === 'align' ? t.align.projectorHint : ''}</p>
+          <p className="hint">{state.mode === 'align' ? t.align.projectorHint : ''}</p>
         </div>
-        <div className="fit-frame" ref={frame}>
-          <div className="projector" style={fit}>
-            <SceneCanvas
-              size={output.size}
-              photoSize={photo}
-              photo={photo.bitmap}
-              fields={fields}
-              items={projectorItems(currentScene(state))}
-            />
-            {mode === 'align' && (
-              <PointsOverlay
-                size={fit}
-                points={surfacePoints(surface)}
-                lines={surfaceLines(surface)}
-                selected={selected}
-                onSelect={(id) => set({ selected: id })}
-                onMove={dragPoint}
-              />
-            )}
-          </div>
-        </div>
+        <ProjectorPreview />
         <p className="hint">{t.align.nudge}</p>
       </section>
       <AlignPanel />
@@ -168,9 +125,12 @@ function AlignPanel(): React.JSX.Element {
             <p className="muted">{t.align.gridHint}</p>
           </div>
         </section>
+        <button className="wide quiet spaced" onClick={resetAlignment}>
+          {t.align.reset}
+        </button>
       </div>
-      <button className="big" onClick={resetAlignment}>
-        {t.align.reset}
+      <button className="big primary" onClick={() => goTo('content')}>
+        {t.align.next}
       </button>
     </aside>
   )

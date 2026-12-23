@@ -5,7 +5,8 @@ import { basename, extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, dialog } from 'electron'
 import type { BrowserWindow } from 'electron'
-import type { LoadedPhoto } from '../shared/types'
+import type { ChosenVideo, LoadedPhoto } from '../shared/types'
+import { VIDEO_EXTENSIONS } from './media'
 
 const run = promisify(execFile)
 const NATIVE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif'])
@@ -36,6 +37,16 @@ export async function choosePhoto(win: BrowserWindow): Promise<LoadedPhoto | nul
     filters: [{ name: 'Photos', extensions }]
   })
   return result.canceled ? null : readPhoto(result.filePaths[0])
+}
+
+export async function chooseVideo(win: BrowserWindow): Promise<ChosenVideo | null> {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Videos', extensions: VIDEO_EXTENSIONS }]
+  })
+  if (result.canceled) return null
+  const path = result.filePaths[0]
+  return { path, name: basename(path) }
 }
 
 /** Writes beside the target first, so a crash never leaves half a project. */

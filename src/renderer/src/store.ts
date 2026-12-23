@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { MAX_DURATION, MIN_DURATION } from '../../shared/content'
+import type { Content, Item } from '../../shared/content'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
@@ -16,7 +18,7 @@ import type { Doc, Mask } from './lib/project'
 import { preparePhoto, segment } from './lib/segment'
 import { t } from './strings'
 
-export type Step = 'photo' | 'mask' | 'align'
+export type Step = 'photo' | 'mask' | 'align' | 'content'
 export type Tool = 'add' | 'remove' | 'brush' | 'erase' | 'shape'
 
 interface State {
@@ -38,6 +40,11 @@ interface State {
   selected: PointId | null
   mode: Mode
   photoOpacity: number
+  /** Item being edited. It stays on screen until it is let go. */
+  itemId: string | null
+  /** Choosing what to add next. */
+  adding: boolean
+  startedAt: number
   output: OutputStatus
   model: ModelStatus
   busy: 'preparing' | 'selecting' | null
@@ -61,6 +68,9 @@ export const useStore = create<State>()(() => ({
   selected: null,
   mode: 'align',
   photoOpacity: 0.5,
+  itemId: null,
+  adding: false,
+  startedAt: Date.now() / 1000,
   output: { open: false, displayId: null, size: { width: 1920, height: 1080 }, displays: [] },
   model: { state: 'missing' },
   busy: null,
@@ -168,6 +178,8 @@ function afterJump(history: History<Doc>, doc: Doc): void {
     alignMaskId: doc.masks.find((m) => m.id === alignMaskId)?.own ? alignMaskId : null,
     selected: null,
     picked: null,
+    itemId: doc.masks.some((m) => m.items.some((i) => i.id === get().itemId)) ? get().itemId : null,
+    adding: false,
     step: doc.photo ? step : 'photo'
   })
 }
@@ -195,14 +207,16 @@ export function loadDoc(doc: Doc, fileName: string | null, saved: boolean): void
     picked: null,
     draft: [],
     pending: null,
-    mode: 'align',
-    step: !doc.photo ? 'photo' : doc.masks.length && doc.shared?.touched ? 'align' : 'mask'
+    mode: 'align'
   })
+  if (!doc.photo) goTo('photo')
+  else if (doc.masks.some((m) => m.items.length)) goTo('content')
+  else goTo(doc.masks.length && doc.shared?.touched ? 'align' : 'mask')
 }
 
 export function setPhoto(photo: Photo): void {
   cancelSegment()
-  change(null, () => ({ photo, masks: [], shared: null }))
+  change(null, () => ({ ...EMPTY_DOC, photo }))
   set({ step: 'mask', tool: 'add', activeMaskId: null, alignMaskId: null, selected: null })
 }
 
@@ -231,6 +245,7 @@ export function addMask(): string | null {
     guess: 'auto',
     shapes: [],
     own: null,
+    items: [],
     layers: emptyLayers(doc.photo.width, doc.photo.height)
   }
   change(null, (d) => ({ ...d, masks: [...d.masks, mask] }))
@@ -463,6 +478,82 @@ export function followShared(id: string): void {
   set({ alignMaskId: null, selected: null })
 }
 
+// ---- Content ----
+
+const now = (): number => Date.now() / 1000
+
+/** Moves between steps. The projector follows: guides while aligning, the show while adding content. */
+export function goTo(step: Step): void {
+  set({ step, selected: null, adding: false, itemId: null })
+  if (step === 'align') set({ mode: 'align' })
+  if (step !== 'content') return
+  const { doc, activeMaskId } = get()
+  set({ mode: 'show' })
+  const id = doc.masks.some((m) => m.id === activeMaskId) ? activeMaskId : (doc.masks[0]?.id ?? null)
+  if (id) pickMask(id)
+}
+
+/** A mask with a single item opens it straight away. */
+export function pickMask(id: string): void {
+  const items = get().doc.masks.find((m) => m.id === id)?.items ?? []
+  set({ activeMaskId: id, adding: false, itemId: items.length === 1 ? items[0].id : null, startedAt: now() })
+}
+
+export function pickItem(id: string): void {
+  set({ itemId: id, adding: false, startedAt: now() })
+}
+
+/** Lets go of the item being edited and plays every mask from the start. */
+export function playAll(): void {
+  set({ itemId: null, adding: false, mode: 'show', startedAt: now() })
+}
+
+export function addItem(content: Content, options: { duration?: number; image?: Photo } = {}): void {
+  const { activeMaskId, doc } = get()
+  if (!doc.masks.some((m) => m.id === activeMaskId)) return
+  const duration = Math.min(Math.max(Math.round(options.duration ?? 10), MIN_DURATION), MAX_DURATION)
+  const item: Item = { id: crypto.randomUUID(), content, duration, transition: 'fade' }
+  change(null, (d) => {
+    const next = editMask(activeMaskId!, (m) => ({ ...m, visible: true, items: [...m.items, item] }))(d)
+    const { image } = options
+    return image && content.kind === 'image' ? { ...next, images: { ...next.images, [content.imageId]: image } } : next
+  })
+  pickItem(item.id)
+}
+
+export function patchItem(id: string, key: string | null, patch: Partial<Item>): void {
+  change(key && `${key}:${id}`, (d) => ({
+    ...d,
+    masks: d.masks.map((m) =>
+      m.items.some((i) => i.id === id)
+        ? { ...m, items: m.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }
+        : m
+    )
+  }))
+}
+
+export function replaceImage(itemId: string, content: Extract<Content, { kind: 'image' }>, image: Photo): void {
+  change(null, (d) => ({
+    ...d,
+    images: { ...d.images, [content.imageId]: image },
+    masks: d.masks.map((m) => ({ ...m, items: m.items.map((i) => (i.id === itemId ? { ...i, content } : i)) }))
+  }))
+}
+
+export function removeItem(id: string): void {
+  change(null, (d) => ({ ...d, masks: d.masks.map((m) => ({ ...m, items: m.items.filter((i) => i.id !== id) })) }))
+  if (get().activeMaskId) pickMask(get().activeMaskId!)
+}
+
+/** Puts an item at `index` in its mask's sequence. */
+export function moveItem(id: string, index: number): void {
+  const mask = get().doc.masks.find((m) => m.items.some((i) => i.id === id))
+  const from = mask?.items.findIndex((i) => i.id === id) ?? -1
+  if (!mask || index < 0 || index >= mask.items.length || index === from) return
+  const rest = mask.items.filter((i) => i.id !== id)
+  patchMask(mask.id, null, { items: rest.toSpliced(index, 0, mask.items[from]) })
+}
+
 export function toggleMode(): void {
   set((s) => ({ mode: s.mode === 'align' ? 'show' : 'align' }))
 }
@@ -470,11 +561,16 @@ export function toggleMode(): void {
 export function currentScene(s: State): Scene {
   return {
     photo: s.doc.photo && { width: s.doc.photo.width, height: s.doc.photo.height },
-    masks: s.doc.masks.map(({ layers: _layers, ...info }) => info),
+    masks: s.doc.masks.map((m) => {
+      const { layers: _layers, ...info } = m
+      return { ...info, frame: cornersOf([m]) }
+    }),
     shared: s.doc.shared,
     mode: s.mode,
     photoOpacity: s.photoOpacity,
     activeMaskId: s.alignMaskId,
-    selected: s.selected
+    selected: s.selected,
+    startedAt: s.startedAt,
+    hold: s.itemId
   }
 }

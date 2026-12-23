@@ -6,6 +6,7 @@ import type { Photo } from './photo'
 export function connectOutput(onKey: (key: string, shift: boolean) => boolean): () => void {
   let photo: Photo | null | undefined
   let masks = new Map<string, DistanceField>()
+  let images = new Map<string, Photo>()
   let live = false
   let frame = 0
 
@@ -25,6 +26,10 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
         window.api.sendToOutput({ type: 'mask', id: m.id, width: field.width, height: field.height, distance: field.data })
     }
     masks = next
+    const pictures = new Map(Object.entries(state.doc.images))
+    for (const [id, image] of pictures)
+      if (images.get(id) !== image) window.api.sendToOutput({ type: 'image', id, data: image.data })
+    images = pictures
     window.api.sendToOutput({ type: 'scene', scene: currentScene(state) })
   }
   const schedule = (): void => {
@@ -39,6 +44,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     if (m.type === 'ready') {
       photo = undefined
       masks = new Map()
+      images = new Map()
       live = true
       schedule()
     } else if (m.type === 'select') set({ selected: m.id })

@@ -4,6 +4,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerSaveBlocker, proto
 import type { Display, MenuItemConstructorOptions } from 'electron'
 import type { DisplayInfo, MenuCommand, OutputStatus } from '../shared/types'
 import * as files from './files'
+import { serveVideo } from './media'
 import { downloadModel, modelStatus, serveModel } from './models'
 
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
@@ -15,12 +16,14 @@ const CSP = [
   "worker-src 'self' blob:",
   "connect-src 'self' models: blob: data:",
   "img-src 'self' blob: data:",
+  "media-src 'self' media:",
   "style-src 'self' 'unsafe-inline'"
 ].join('; ')
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
-  { scheme: 'models', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+  { scheme: 'models', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
 ])
 
 let control: BrowserWindow | null = null
@@ -223,6 +226,7 @@ function registerIpc(): void {
   }
   ipcMain.handle('photo:choose', () => files.choosePhoto(parent()))
   ipcMain.handle('photo:read', (_e, path: string) => files.readPhoto(path))
+  ipcMain.handle('video:choose', () => files.chooseVideo(parent()))
   ipcMain.handle('model:status', () => modelStatus())
   ipcMain.handle('model:download', () => downloadModel((s) => control?.webContents.send('model:status', s)))
   ipcMain.handle('project:open', () => files.openProject(parent()))
@@ -258,6 +262,7 @@ app.on('window-all-closed', () => app.quit())
 void app.whenReady().then(() => {
   protocol.handle('app', serveApp)
   protocol.handle('models', serveModel)
+  protocol.handle('media', serveVideo)
   buildMenu()
   registerIpc()
   createControl()

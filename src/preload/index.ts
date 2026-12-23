@@ -12,6 +12,8 @@ function listen<T>(channel: string) {
 const api: Api = {
   choosePhoto: () => ipcRenderer.invoke('photo:choose'),
   readPhoto: (file) => ipcRenderer.invoke('photo:read', webUtils.getPathForFile(file)),
+  chooseVideo: () => ipcRenderer.invoke('video:choose'),
+  videoFile: (file) => ({ path: webUtils.getPathForFile(file), name: file.name }),
   modelStatus: () => ipcRenderer.invoke('model:status'),
   downloadModel: () => ipcRenderer.invoke('model:download'),
   onModelStatus: listen('model:status'),

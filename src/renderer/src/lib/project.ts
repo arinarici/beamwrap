@@ -1,3 +1,5 @@
+import { isValidItem } from '../../../shared/content'
+import type { Item } from '../../../shared/content'
 import { isUsableQuad } from '../../../shared/geometry'
 import { ADD, KEEP, isFilled, maskCorners, outline } from '../../../shared/mask'
 import type { MaskLayers } from '../../../shared/mask'
@@ -15,16 +17,22 @@ export interface Doc {
   photo: Photo | null
   masks: Mask[]
   shared: Surface | null
+  /** Pictures used as content, by id. */
+  images: Record<string, Photo>
 }
 
-export const EMPTY_DOC: Doc = { photo: null, masks: [], shared: null }
+export const EMPTY_DOC: Doc = { photo: null, masks: [], shared: null, images: {} }
 
-/** Version 1 had no `shapes`: drawn outlines were stored as brush work. */
+/**
+ * Version 1 had no `shapes`: drawn outlines were stored as brush work.
+ * Version 2 had no `items` or `images`.
+ */
 interface ProjectFile {
   app: 'projection-mapper'
-  version: 1 | 2
+  version: 1 | 2 | 3
   photo: { name: string; data: string } | null
-  masks: (Omit<MaskInfo, 'shapes'> & { shapes?: Shape[]; auto: string; edits: string })[]
+  masks: (Omit<MaskInfo, 'shapes' | 'items'> & { shapes?: Shape[]; items?: Item[]; auto: string; edits: string })[]
+  images?: Record<string, { name: string; data: string }>
   shared: Surface | null
 }
 
@@ -47,10 +55,14 @@ function pack(data: Uint8Array): Promise<string> {
 
 const unpack = (text: string): Promise<Uint8Array> => pipe(Uint8Array.fromBase64(text), new DecompressionStream('gzip'))
 
+function usedImages(masks: Mask[]): Set<string> {
+  return new Set(masks.flatMap((m) => m.items.flatMap((i) => (i.content.kind === 'image' ? [i.content.imageId] : []))))
+}
+
 export async function serialize(doc: Doc): Promise<string> {
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 2,
+    version: 3,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -59,7 +71,13 @@ export async function serialize(doc: Doc): Promise<string> {
         edits: await pack(layers.edits)
       }))
     ),
-    shared: doc.shared
+    shared: doc.shared,
+    images: Object.fromEntries(
+      [...usedImages(doc.masks)].flatMap((id) => {
+        const image = doc.images[id]
+        return image ? [[id, { name: image.name, data: image.data.toBase64() }]] : []
+      })
+    )
   }
   return JSON.stringify(file)
 }
@@ -106,17 +124,25 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
   if (!file.shared) throw new Error('No alignment')
   checkSurface(file.shared)
   const { width, height } = photo
+  const images = Object.fromEntries(
+    await Promise.all(
+      Object.entries(file.images ?? {}).map(
+        async ([id, i]) => [id, await restorePhoto(i.name, Uint8Array.fromBase64(i.data))] as const
+      )
+    )
+  )
   const masks = await Promise.all(
-    file.masks.map(async ({ auto, edits, shapes = [], ...info }): Promise<Mask> => {
+    file.masks.map(async ({ auto, edits, shapes = [], items = [], ...info }): Promise<Mask> => {
       checkSurface(info.own)
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
       checkShapes(shapes)
+      if (!items.every((i) => isValidItem(i, (id) => id in images))) throw new Error('Bad content')
       const layers: MaskLayers = {
         width,
         height,
@@ -126,10 +152,11 @@ export async function deserialize(text: string): Promise<Doc> {
       }
       if (layers.auto.length !== width * height || layers.edits.length !== width * height) throw new Error('Bad mask')
       const recovered = file.version === 1 ? recoverShape(layers) : null
-      if (!recovered) return { ...info, shapes, layers }
+      if (!recovered) return { ...info, shapes, items, layers }
       return {
         ...info,
         shapes: [recovered],
+        items,
         layers: {
           ...layers,
           shapes: fillShapes([recovered], width, height),
@@ -138,5 +165,5 @@ export async function deserialize(text: string): Promise<Doc> {
       }
     })
   )
-  return { photo, masks, shared: file.shared }
+  return { photo, masks, shared: file.shared, images }
 }

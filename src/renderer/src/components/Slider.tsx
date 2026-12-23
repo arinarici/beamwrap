@@ -14,7 +14,7 @@ export function Slider({ label, value, min, max, step = 1, unit = 'px', onChange
       <span>{label}</span>
       <output>
         {value}
-        {unit === '%' ? '%' : ` ${unit}`}
+        {unit === '%' ? '%' : unit && ` ${unit}`}
       </output>
       <input
         type="range"

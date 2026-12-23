@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { LoadedPhoto, MenuCommand } from '../../shared/types'
 import { AlignStep } from './components/AlignStep'
+import { ContentStep } from './components/ContentStep'
 import { Icon } from './components/Icon'
 import { MaskStep } from './components/MaskStep'
 import { PhotoStep } from './components/PhotoStep'
 import { decodePhoto } from './lib/photo'
+import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectOutput } from './lib/sync'
-import { loadDoc, nudge, redoChange, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
+import { goTo, loadDoc, nudge, redoChange, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
 import { t } from './strings'
 
 const get = useStore.getState
-const STEPS: Step[] = ['photo', 'mask', 'align']
+const STEPS: Step[] = ['photo', 'mask', 'align', 'content']
 
 async function mayDiscard(): Promise<boolean> {
   const { doc, savedDoc } = get()
@@ -51,9 +53,12 @@ async function save(saveAs: boolean): Promise<void> {
   }
 }
 
+/** Whether keys pressed in this element belong to it. */
+const isTyping = (el: EventTarget | null): boolean =>
+  el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text')
+
 async function runCommand(command: MenuCommand): Promise<void> {
-  const editing = document.activeElement
-  const inText = editing instanceof HTMLInputElement && editing.type === 'text'
+  const inText = isTyping(document.activeElement)
   if (command === 'undo') return inText ? void document.execCommand('undo') : undoChange()
   if (command === 'redo') return inText ? void document.execCommand('redo') : redoChange()
   if (command === 'open') return openProject()
@@ -73,9 +78,11 @@ const ARROWS: Record<string, [number, number]> = {
 
 /** Shared by the control panel and the projector window. */
 function handleKey(key: string, shift: boolean): boolean {
-  if (get().step !== 'align') return false
+  const { step, mode } = get()
+  if (step !== 'align' && step !== 'content') return false
   const arrow = ARROWS[key]
   if (key === ' ') toggleMode()
+  else if (step === 'content' && mode === 'show') return false
   else if (arrow) nudge(arrow[0] * (shift ? 10 : 1), arrow[1] * (shift ? 10 : 1))
   else if (/^[1-4]$/.test(key)) set({ selected: `c${Number(key) - 1}` })
   else return false
@@ -118,6 +125,7 @@ export function App(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (isTyping(el) || el instanceof HTMLSelectElement) return
       if (el instanceof HTMLInputElement && (el.type !== 'range' || e.key !== ' ')) return
       if (handleKey(e.key, e.shiftKey)) e.preventDefault()
     }
@@ -128,7 +136,7 @@ export function App(): React.JSX.Element {
   // Buttons take Space on key up, so cancel that too while Space means Align/Show.
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.key === ' ' && get().step === 'align' && e.target instanceof HTMLButtonElement) e.preventDefault()
+      if (e.key === ' ' && ['align', 'content'].includes(get().step) && e.target instanceof HTMLButtonElement) e.preventDefault()
     }
     window.addEventListener('keyup', onKeyUp)
     return () => window.removeEventListener('keyup', onKeyUp)
@@ -146,7 +154,10 @@ export function App(): React.JSX.Element {
         e.preventDefault()
         setDragging(false)
         const file = e.dataTransfer.files[0]
-        if (file) void takePhoto(() => window.api.readPhoto(file))
+        if (!file) return
+        // Here a dropped picture is something to project, not a new wall.
+        if (step === 'content' && doc.masks.length) void dropContent(file)
+        else void takePhoto(() => window.api.readPhoto(file))
       }}
     >
       <header>
@@ -161,7 +172,7 @@ export function App(): React.JSX.Element {
               className={`step${s === step ? ' active' : ''}`}
               aria-current={s === step ? 'step' : undefined}
               disabled={s !== 'photo' && !doc.photo}
-              onClick={() => set({ step: s, selected: null })}
+              onClick={() => goTo(s)}
             >
               <b>{i + 1}</b>
               {t.steps[s]}
@@ -185,11 +196,13 @@ export function App(): React.JSX.Element {
         <PhotoStep onChoose={choose} onOpen={() => void openProject()} />
       ) : step === 'mask' ? (
         <MaskStep />
-      ) : (
+      ) : step === 'align' ? (
         <AlignStep />
+      ) : (
+        <ContentStep />
       )}
-      <OutputBar mode={mode} showMode={step === 'align'} />
-      {dragging && <div className="drop-overlay">{t.photo.title}</div>}
+      <OutputBar mode={mode} showMode={step === 'align' || step === 'content'} />
+      {dragging && <div className="drop-overlay">{step === 'content' ? t.content.drop : t.photo.title}</div>}
       {error && (
         <div className="toast" role="alert">
           {error}
