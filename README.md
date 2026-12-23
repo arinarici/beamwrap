@@ -147,6 +147,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
 - [ ] *Waves* fills the whole mask at every *Size*: smaller means more and finer lines from edge to edge. Today its six lines shrink towards the middle and leave the rest dark. The path of *Moving light* shrinks the same way
+- [ ] *Follow the surface* makes a hollow look hollow. The depth and normal maps get the sound hole of a guitar right (farther away, facing inwards), but ordinary effects only push the pattern along the normal, by up to ten times the radius of the hole. The pattern folds over itself there and looks like a glass ball. Shift it by depth instead, so that lines dip into a hollow and rise over a bump, and keep any drift too small to fold
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 - [ ] Webcam calibration
