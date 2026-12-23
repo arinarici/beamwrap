@@ -56,6 +56,8 @@ export interface Warper {
   /** Photo pixel to homogeneous projector position (x*w, y*w, w). */
   raw(p: Pt): [number, number, number]
   point(p: Pt): Pt
+  /** Projector position to photo pixel. */
+  back(p: Pt): Pt
 }
 
 export function warper(s: Surface): Warper {
@@ -68,13 +70,24 @@ export function warper(s: Surface): Warper {
     const o = offsetAt(s, uv.x, uv.y)
     return [x + o.x * w, y + o.y * w, w]
   }
-  return {
-    raw,
-    point: (p) => {
-      const [x, y, w] = raw(p)
-      return { x: x / w, y: y / w }
-    }
+  const point = (p: Pt): Pt => {
+    const [x, y, w] = raw(p)
+    return { x: x / w, y: y / w }
   }
+  const unpin = adjugate(h)
+  const back = (p: Pt): Pt => {
+    let photo = apply(unpin, p)
+    if (!s.grid) return photo
+    // The bend has no inverse formula: aim, see how far off it lands, correct the aim.
+    let aim = p
+    for (let i = 0; i < 12; i++) {
+      const hit = point(photo)
+      aim = { x: aim.x + p.x - hit.x, y: aim.y + p.y - hit.y }
+      photo = apply(unpin, aim)
+    }
+    return photo
+  }
+  return { raw, point, back }
 }
 
 function gridUv(grid: GridSize, i: number): Pt {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { isValidItem, progressAt, showingAt } from '../src/shared/content'
+import { isValidItem, moveItemTo, raiseLayer, rowsOf, showingAt } from '../src/shared/content'
 import type { Item, Transition } from '../src/shared/content'
 
 const item = (id: string, duration: number, transition: Transition = 'fade'): Item => ({
-  id, duration, transition, content: { kind: 'color', color: '#ffffff' }
+  id, duration, transition, layer: 0, content: { kind: 'color', color: '#ffffff' }
 })
 const list = [item('a', 4), item('b', 6), item('c', 2, 'cut')]
 
@@ -27,15 +27,31 @@ describe('sequence', () => {
     expect(showingAt(list, 0, 'c')).toMatchObject({ item: { id: 'c' }, from: null })
     expect(showingAt(list, 0, 'gone')!.item.id).toBe('a')
   })
-  it('reports progress for the playhead', () => {
-    expect(progressAt(list, 15)).toBeCloseTo(0.25)
-    expect(progressAt([], 3)).toBe(0)
-  })
   it('refuses broken items from a file', () => {
     const has = (): boolean => false
     expect(isValidItem(list[0], has)).toBe(true)
     expect(isValidItem({ ...list[0], duration: 0 }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { kind: 'image', imageId: 'x', name: '', fit: 'fill' } }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { kind: 'effect', effect: 'nope' as never, color: '#ffffff', speed: 1, intensity: 1, size: 1 } }, has)).toBe(false)
+  })
+})
+
+describe('layers', () => {
+  const on = (id: string, layer: number): Item => ({ ...item(id, 5), layer })
+  const items = [on('a', 0), on('b', 0), on('c', 2), on('d', 2)]
+  const layout = (list: Item[]): string[] => rowsOf(list).map((r) => r.map((i) => i.id).join(''))
+
+  it('lists layers from the bottom up', () => {
+    expect(layout(items)).toEqual(['ab', 'cd'])
+  })
+  it('reorders within a layer and moves between layers', () => {
+    expect(layout(moveItemTo(items, 'a', 0, 1))).toEqual(['ba', 'cd'])
+    expect(layout(moveItemTo(items, 'a', 2, 1))).toEqual(['b', 'cad'])
+    expect(layout(moveItemTo([on('a', 0), on('b', 1)], 'b', 0, 9))).toEqual(['ab'])
+    expect(moveItemTo(items, 'b', 0, 1)).toBe(items)
+  })
+  it('raises a layer above the next one', () => {
+    expect(layout(raiseLayer(items, 0))).toEqual(['cd', 'ab'])
+    expect(raiseLayer(items, 2)).toBe(items)
   })
 })

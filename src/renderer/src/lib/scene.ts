@@ -1,4 +1,4 @@
-import { showingAt } from '../../../shared/content'
+import { rowsOf, showingAt } from '../../../shared/content'
 import type { Item } from '../../../shared/content'
 import type { Surface } from '../../../shared/surface'
 import type { Scene } from '../../../shared/types'
@@ -26,21 +26,23 @@ export function projectorItems(scene: Scene, now: number): DrawItem[] {
   if (aligning && scene.photoOpacity > 0) items.push({ kind: 'photo', surface: active, opacity: scene.photoOpacity })
   for (const m of scene.masks) {
     if (!m.visible) continue
-    const showing = aligning || !m.frame ? null : showingAt(m.items, now - scene.startedAt, scene.hold)
-    if (showing && m.frame) {
-      const base = {
-        kind: 'content' as const,
-        maskId: m.id,
-        surface: m.own ?? scene.shared,
-        grow: m.grow,
-        feather: m.feather,
-        frame: m.frame
+    if (!aligning && m.frame && m.items.length) {
+      const { frame } = m
+      const surface = m.own ?? scene.shared
+      for (const [i, row] of rowsOf(m.items).entries()) {
+        const showing = showingAt(row, now - scene.startedAt, scene.hold)
+        if (!showing) continue
+        const draw = (item: Item, local: number): ContentDraw => ({
+          kind: 'content', maskId: m.id, itemId: item.id, surface, grow: m.grow, feather: m.feather, frame,
+          content: item.content, local, seeThrough: i > 0
+        })
+        const to = draw(showing.item, showing.local)
+        if (!showing.from) items.push(to)
+        else {
+          const from = draw(showing.from.item, showing.from.local)
+          items.push({ kind: 'blend', from, to, reveal: showing.reveal, wipe: showing.item.transition === 'wipe' })
+        }
       }
-      const layer = (item: Item, local: number, reveal: number, wipe: boolean): ContentDraw => ({
-        ...base, itemId: item.id, content: item.content, local, reveal, wipe
-      })
-      if (showing.from) items.push(layer(showing.from.item, showing.from.local, 1, false))
-      items.push(layer(showing.item, showing.local, showing.reveal, showing.item.transition === 'wipe'))
       continue
     }
     items.push({

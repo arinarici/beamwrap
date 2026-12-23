@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
-import { FONTS, MAX_DURATION, MIN_DURATION } from '../../../shared/content'
-import type { Content, Fit, Item, Scroll, Transition } from '../../../shared/content'
+import { FONTS, rowsOf } from '../../../shared/content'
+import type { Content, Fit, Item, Scroll } from '../../../shared/content'
+import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
-import { chooseImage, chooseVideo, videoLength } from '../lib/pick'
-import { addItem, moveItem, patchItem, pickMask, playAll, removeItem, set, useStore } from '../store'
+import { videoInfo } from '../lib/media'
+import { chooseImage, chooseVideo } from '../lib/pick'
+import { addItem, patchItem, pickMask, placePicture, playAll, set, splitMask, useStore } from '../store'
 import { t } from '../strings'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { Icon } from './Icon'
+import { Popover } from './Popover'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { Slider } from './Slider'
 import { Timeline } from './Timeline'
@@ -16,21 +19,37 @@ export function ContentStep(): React.JSX.Element {
   const { doc, activeMaskId, itemId, mode } = useStore()
   const mask = doc.masks.find((m) => m.id === activeMaskId) ?? doc.masks[0]
   if (!mask) return <NoMaskYet text={t.content.noMask} />
-  const several = doc.masks.some((m) => m.items.length > 1)
+  const several = doc.masks.some((m) => rowsOf(m.items).some((r) => r.length > 1))
+  const split = (label: string, icon: 'columns2' | 'rows2' | 'columns3' | 'split', columns: number, rows: number) => ({
+    label, icon, onPick: () => splitMask(mask.id, columns, rows)
+  })
   return (
     <main className="workspace">
       <section className="stage-column">
         <div className="stage-title">
           <h2>{t.content.shows(mask.name)}</h2>
+          <Popover
+            label={t.content.splitHint}
+            className="title-button"
+            options={[
+              split(t.content.splits.columns2, 'columns2', 2, 1),
+              split(t.content.splits.rows2, 'rows2', 1, 2),
+              split(t.content.splits.columns3, 'columns3', 3, 1),
+              split(t.content.splits.grid, 'split', 2, 2)
+            ]}
+          >
+            <Icon name="split" />
+            {t.content.split}
+          </Popover>
           {several && (
-            <button className="play" aria-pressed={!itemId && mode === 'show'} onClick={playAll}>
+            <button className="title-button play" aria-pressed={!itemId && mode === 'show'} onClick={playAll}>
               <Icon name="play" />
               {t.content.play}
             </button>
           )}
         </div>
         <ProjectorPreview />
-        <Timeline items={mask.items} />
+        <Timeline mask={mask} />
       </section>
       <ContentPanel mask={mask} />
     </main>
@@ -42,7 +61,7 @@ function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
   const item = mask.items.find((i) => i.id === itemId)
   return (
     <aside className="panel">
-      <div className="panel-scroll" key={item?.id ?? (adding ? 'adding' : mask.id)}>
+      <div className="panel-scroll" key={item?.id ?? (adding === null ? mask.id : 'adding')}>
         {doc.masks.length > 1 && (
           <section className="group">
             <ul className="mask-list">
@@ -58,9 +77,11 @@ function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
           </section>
         )}
         {item ? (
-          <ItemEditor item={item} mask={mask} />
-        ) : adding || !mask.items.length ? (
-          <Gallery cancel={adding && mask.items.length > 0} />
+          <section className="group">
+            <ContentEditor item={item} />
+          </section>
+        ) : adding !== null || !mask.items.length ? (
+          <Gallery adding={mask.items.length ? adding : null} />
         ) : (
           <section className="group">
             <p className="muted">{t.content.pickHint}</p>
@@ -71,10 +92,10 @@ function ContentPanel({ mask }: { mask: Mask }): React.JSX.Element {
   )
 }
 
-function Gallery({ cancel }: { cancel: boolean }): React.JSX.Element {
+function Gallery({ adding }: { adding: number | 'top' | null }): React.JSX.Element {
   return (
     <section className="group">
-      <h2>{t.content.choose}</h2>
+      <h2>{adding === null ? t.content.choose : adding === 'top' ? t.content.chooseTop : t.content.chooseNext}</h2>
       <div className="kinds">
         <button onClick={() => void chooseImage()}>
           <Icon name="photo" />
@@ -99,63 +120,12 @@ function Gallery({ cancel }: { cancel: boolean }): React.JSX.Element {
       </div>
       <h2>{t.content.effects}</h2>
       <EffectTiles onPick={(e) => addItem(newEffect(e))} />
-      {cancel && (
-        <button className="wide quiet" onClick={() => set({ adding: false })}>
+      {adding !== null && (
+        <button className="wide quiet" onClick={() => set({ adding: null })}>
           {t.content.cancel}
         </button>
       )}
     </section>
-  )
-}
-
-const TRANSITIONS: Transition[] = ['cut', 'fade', 'wipe']
-
-function ItemEditor({ item, mask }: { item: Item; mask: Mask }): React.JSX.Element {
-  const index = mask.items.indexOf(item)
-  const last = mask.items.length - 1
-  return (
-    <>
-      <section className="group">
-        <ContentEditor item={item} />
-      </section>
-      <section className="group">
-        {last > 0 ? (
-          <>
-            <Slider
-              label={t.content.duration}
-              value={item.duration}
-              min={MIN_DURATION}
-              max={MAX_DURATION}
-              unit="s"
-              onChange={(duration) => patchItem(item.id, 'duration', { duration })}
-            />
-            <Choice
-              label={t.content.transition}
-              options={TRANSITIONS}
-              names={t.content.transitions}
-              value={item.transition}
-              onChange={(transition) => patchItem(item.id, null, { transition })}
-            />
-            <div className="pair">
-              <button disabled={index === 0} onClick={() => moveItem(item.id, index - 1)}>
-                <Icon name="earlier" />
-                {t.content.earlier}
-              </button>
-              <button disabled={index === last} onClick={() => moveItem(item.id, index + 1)}>
-                {t.content.later}
-                <Icon name="later" />
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="muted">{t.content.sequenceHint}</p>
-        )}
-        <button className="wide quiet" onClick={() => removeItem(item.id)}>
-          <Icon name="trash" />
-          {t.content.remove}
-        </button>
-      </section>
-    </>
   )
 }
 
@@ -226,8 +196,22 @@ function ContentEditor({ item }: { item: Item }): React.JSX.Element {
         options={['fill', 'fit']}
         names={t.content.fits}
         value={c.fit}
-        onChange={(fit) => edit(null, { fit })}
+        onChange={(fit) => edit(null, { fit, place: undefined })}
       />
+      <Slider
+        label={t.content.size}
+        value={Math.round((c.place ?? CENTRED).zoom * 100)}
+        min={MIN_ZOOM * 100}
+        max={MAX_ZOOM * 100}
+        unit="%"
+        onChange={(v) => placePicture(item.id, 'zoom', { ...(c.place ?? CENTRED), zoom: v / 100 })}
+      />
+      <p className="muted">{t.content.placeHint}</p>
+      {c.place && (c.place.x !== 0 || c.place.y !== 0) && (
+        <button className="wide" onClick={() => placePicture(item.id, null, { ...CENTRED, zoom: c.place!.zoom })}>
+          {t.content.recentre}
+        </button>
+      )}
     </>
   )
 }
@@ -238,7 +222,7 @@ function VideoCheck({ path }: { path: string }): React.JSX.Element | null {
   useEffect(() => {
     let current = true
     setMissing(false)
-    videoLength(path).catch(() => current && setMissing(true))
+    videoInfo(path).catch(() => current && setMissing(true))
     return () => {
       current = false
     }

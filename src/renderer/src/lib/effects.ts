@@ -106,7 +106,8 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   float x = fract(t * 0.22) * 1.9 - 0.45;
   float width = 0.09 * uSize;
   float band = exp(-pow((across - x) / width, 2.0));
-  float trail = across < x ? exp(-(x - across) / (width * 4.0)) * 0.3 : 0.0;
+  float behind = (x - across) / width;
+  float trail = exp(-max(behind, 0.0) / 4.0) * smoothstep(-1.0, 2.0, behind) * 0.3;
   return uColor * (0.06 + trail) + mix(uColor, vec3(1.0), 0.45 * band) * band * 1.2;`,
 
   edge: `

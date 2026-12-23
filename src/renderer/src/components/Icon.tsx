@@ -13,12 +13,22 @@ const PATHS = {
   text: 'M5 7V5h14v2M12 5v14M9 19h6',
   drop: 'M12 3s7 7.500 7 12a7 7 0 0 1-14 0c0-4.500 7-12 7-12Z',
   play: 'M7 4.500 19 12 7 19.500v-15Z',
-  earlier: 'm14 6-6 6 6 6',
-  later: 'm10 6 6 6-6 6',
+  close: 'm7 7 10 10M17 7 7 17',
+  layers: 'm12 4 9 5-9 5-9-5 9-5ZM4 14l8 4.500 8-4.500',
+  raise: 'M12 19V6M6 12l6-6 6 6',
+  cut: 'M12 4v16',
+  fade: 'M4 19 20 5v14H4Z',
+  wipe: 'M4 5h16v14H4V5Zm8 0v14M15 12h3M16.500 10.500 18 12l-1.500 1.500',
+  split: 'M4 5h16v14H4V5Zm8 0v14M4 12h16',
+  columns2: 'M4 5h16v14H4V5Zm8 0v14',
+  columns3: 'M3 5h18v14H3V5Zm6 0v14M15 5v14',
+  rows2: 'M4 5h16v14H4V5Zm0 7h16',
   photo: 'M4 5h16v14H4V5Zm0 11 5-5 4 4 3-3 4 4M15 9h.01'
 }
 
-export function Icon({ name }: { name: keyof typeof PATHS }): React.JSX.Element {
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name }: { name: IconName }): React.JSX.Element {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d={PATHS[name]} />

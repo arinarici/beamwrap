@@ -45,8 +45,6 @@ export function drawText(content: TextContent, aspect: number): OffscreenCanvas 
   canvas.width = Math.max(width, 2)
   canvas.height = Math.max(height, 2)
   // Resizing resets the context.
-  ctx.fillStyle = '#000'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.font = font()
   ctx.fillStyle = content.color
   ctx.textAlign = 'center'
@@ -56,6 +54,41 @@ export function drawText(content: TextContent, aspect: number): OffscreenCanvas 
   lines.forEach((line, i) => ctx.fillText(line, width / 2, height / 2 + (i - (lines.length - 1) / 2) * lineHeight))
   return canvas
 }
+
+export interface VideoInfo {
+  /** Seconds. */
+  length: number
+  aspect: number
+}
+
+const aspects = new Map<string, number>()
+
+/** Fails when the file is gone or cannot be played. */
+export async function videoInfo(path: string): Promise<VideoInfo> {
+  // A video that is already playing comes from memory, even after its file is gone. So ask for the file first.
+  const file = await fetch(videoUrl(path), { headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
+  if (!file.ok) throw new Error('missing')
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    const finish = (found: VideoInfo | null): void => {
+      video.onloadeddata = video.onerror = null
+      video.removeAttribute('src')
+      video.load()
+      if (!found) return reject(new Error('unplayable'))
+      aspects.set(path, found.aspect)
+      resolve(found)
+    }
+    video.muted = true
+    video.preload = 'auto'
+    video.onloadeddata = () =>
+      finish(video.videoWidth ? { length: video.duration, aspect: video.videoWidth / video.videoHeight } : null)
+    video.onerror = () => finish(null)
+    video.src = videoUrl(path)
+  })
+}
+
+/** Known once `videoInfo` has finished for this video. */
+export const videoAspect = (path: string): number | undefined => aspects.get(path)
 
 /** One hidden player per video item, kept in time with the show's clock. */
 export class VideoPool {

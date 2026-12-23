@@ -1,0 +1,83 @@
+import { isPicture, rowsOf, showingAt } from '../../../shared/content'
+import type { Item, Picture } from '../../../shared/content'
+import { apply, adjugate, quadAspect, unitToQuad } from '../../../shared/geometry'
+import type { Pt } from '../../../shared/geometry'
+import { boxCorners, inBox, pictureBox } from '../../../shared/place'
+import type { Box } from '../../../shared/place'
+import { warper } from '../../../shared/surface'
+import type { Scene, SceneMask } from '../../../shared/types'
+import type { DistanceField } from './gl'
+import { videoAspect } from './media'
+import type { Doc } from './project'
+
+/** Undefined until a video has been looked at. */
+export function pictureAspect(c: Picture, images: Doc['images']): number | undefined {
+  if (c.kind === 'video') return videoAspect(c.path)
+  const image = images[c.imageId]
+  return image && image.width / image.height
+}
+
+/** Converts between a mask's own 0..1 space and the projector's. */
+export interface MaskSpace {
+  toProjector(p: Pt): Pt
+  toMask(p: Pt): Pt
+  toPhoto(p: Pt): Pt
+  aspect: number
+}
+
+export function maskSpace(scene: Scene, mask: SceneMask): MaskSpace | null {
+  const surface = mask.own ?? scene.shared
+  if (!surface || !mask.frame) return null
+  const warp = warper(surface)
+  const toPhoto = unitToQuad(mask.frame)
+  const fromPhoto = adjugate(toPhoto)
+  return {
+    toProjector: (p) => warp.point(apply(toPhoto, p)),
+    toMask: (p) => apply(fromPhoto, warp.back(p)),
+    toPhoto: warp.back,
+    aspect: quadAspect(mask.frame)
+  }
+}
+
+export function itemBox(item: Item, space: MaskSpace, images: Doc['images']): Box | null {
+  if (!isPicture(item.content)) return null
+  const aspect = pictureAspect(item.content, images)
+  return aspect ? pictureBox(item.content.fit, item.content.place, space.aspect, aspect) : null
+}
+
+/** The box's outline on the projector. Its sides are curved when the surface is bent. */
+export function boxOutline(box: Box, space: MaskSpace): Pt[] {
+  const corners = boxCorners(box)
+  const steps = 8
+  return corners.flatMap((a, i) => {
+    const b = corners[(i + 1) % 4]
+    return Array.from({ length: steps }, (_, k) =>
+      space.toProjector({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps })
+    )
+  })
+}
+
+/** What is showing at a point of the projector: the topmost picture there, or else the mask's bottom item. */
+export function pickAt(
+  scene: Scene, fields: Map<string, DistanceField>, images: Doc['images'], p: Pt, now: number
+): { maskId: string; itemId: string | null } | null {
+  for (const mask of scene.masks.toReversed()) {
+    const space = mask.visible ? maskSpace(scene, mask) : null
+    const field = fields.get(mask.id)
+    if (!space || !field) continue
+    const at = space.toPhoto(p)
+    const x = Math.floor(at.x)
+    const y = Math.floor(at.y)
+    const inside = x >= 0 && y >= 0 && x < field.width && y < field.height && field.data[y * field.width + x] <= mask.grow
+    if (!inside) continue
+    const showing = rowsOf(mask.items).map((row) => showingAt(row, now - scene.startedAt, scene.hold)!.item)
+    const local = space.toMask(p)
+    const picture = showing.toReversed().find((i) => {
+      const box = itemBox(i, space, images)
+      return box && inBox(box, local)
+    })
+    const below = showing.find((i) => !isPicture(i.content))
+    return { maskId: mask.id, itemId: (picture ?? below)?.id ?? null }
+  }
+  return null
+}

@@ -82,6 +82,30 @@ export function rectQuad(x: number, y: number, w: number, h: number): Quad {
   ]
 }
 
+/** Width over height, from the average length of opposite sides. */
+export function quadAspect([a, b, c, d]: Quad): number {
+  const side = (p: Pt, q: Pt): number => Math.hypot(p.x - q.x, p.y - q.y)
+  return (side(a, b) + side(d, c)) / (side(a, d) + side(b, c))
+}
+
+/**
+ * Cuts a quad into cells the way its own perspective does, in reading order.
+ * `outset` stretches the outer cells past the quad, as a share of its size.
+ */
+export function cellQuads(q: Quad, columns: number, rows: number, outset = 0): Quad[] {
+  const m = unitToQuad(q)
+  return Array.from({ length: columns * rows }, (_, i) => {
+    const span = (k: number, n: number): [number, number] => [
+      k ? k / n : -outset,
+      k === n - 1 ? 1 + outset : (k + 1) / n
+    ]
+    const [left, right] = span(i % columns, columns)
+    const [top, bottom] = span(Math.floor(i / columns), rows)
+    const cell = rectQuad(left, top, right - left, bottom - top)
+    return cell.map((p) => apply(m, p)) as Quad
+  })
+}
+
 /**
  * A quad can be corner-pinned only while it is strictly convex. `minTurn`
  * rejects quads that are nearly flat, relative to their own size.

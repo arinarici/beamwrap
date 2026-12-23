@@ -15,6 +15,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | --- | --- |
 | ![Fire on the box, with its sliders](docs/screenshots/6-content.png) | ![Four items on the timeline](docs/screenshots/7-timeline.png) |
 
+| Show things on top of each other | Split a mask into parts |
+| --- | --- |
+| ![A picture with corner handles over a grid effect](docs/screenshots/8-layers.png) | ![Four parts, one of them playing a video](docs/screenshots/9-split.png) |
+
 | Projector, Align mode | Projector, Show mode |
 | --- | --- |
 | ![Photo, outlines and points on the projector](docs/screenshots/4-projector-align.png) | ![Only the masks are lit](docs/screenshots/5-projector-show.png) |
@@ -31,15 +35,22 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    For walls and boxes, *Shape* is often quicker. Click for a corner, or hold and drag for a curve,
    and click the first point to finish. Shapes stay editable: drag a point to move it, drag a line
    to bend it, click a line to add a point, double-click a point to switch between corner and curve.
-4. **Align.** Press *Project on …*. Points 1 to 4 sit on the corners of your mask: drag each one
+4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
    - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
 5. **Content.** Choose what each mask shows: one of 12 moving effects, an image, a video, text or a
    plain color. You can also drop an image or video onto the window. Everything takes on the
    surface's perspective by itself.
-   - Press *Add* for more items. They play one after the other and start again; set how long each
-     stays and how it appears. *Play all* runs the show from the start.
+   - *Move and resize.* Drag an image or video in the preview to move it, drag a corner or scroll to
+     resize it. It snaps to the middle and the edges of the mask.
+   - *Several at once.* *On top* adds a row that shows at the same time, in front of the others. Drop
+     several files on the right half of the window and they lie side by side.
+   - *One after another.* *Next* adds an item that plays after the others in its row. On the timeline,
+     drag an item to reorder it or put it in another row, drag its right edge to change how long it
+     stays, and click the small icon in front of it to change how it appears. *Play all* runs the show
+     from the start.
+   - *Split* cuts a mask into two, three or four parts, each with its own content.
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
 
@@ -59,6 +70,9 @@ keep the file in place. Images are stored in the project.
 | Enter / Esc | Finish / cancel a shape |
 | Delete | Remove the selected point, or the whole shape |
 | Arrow keys, on a shape | Move the selected point or shape by 1 photo pixel (Shift: 10) |
+| Arrow keys, on content | Nudge the selected image or video (Shift: 10 times as far) |
+| Delete, on content | Remove the selected item |
+| Option-arrow, on the timeline | Move the item earlier or later |
 | Option-drag a curve handle | Move it without the opposite one |
 | Esc on the projector | Stop projecting |
 | Cmd+Z / Shift+Cmd+Z | Undo / redo |
@@ -98,7 +112,7 @@ npm run dev
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
   bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `content.ts`
-  (what a mask shows and when), `history.ts` (undo).
+  (what a mask shows and when), `place.ts` (where a picture sits in its mask), `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
   (`lib/gl.ts`), effects (`lib/effects.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).
@@ -110,14 +124,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
-- [ ] Dropping files: the "Drop an image or video" screen stays up when a drag leaves the window without a drop
-- [ ] Timeline: remove an item right on the timeline, with a button on the item and the Delete key
-- [ ] Timeline: set an item's time, order and transition there too; in the side panel they sit below the effects, out of sight
-- [ ] Timeline: the keyboard focus ring looks the same as the selected item
-- [ ] Projector button: say *Start projecting* instead of the device's name; show names only when several projectors are connected
-- [ ] Images and videos: drag the picture inside its mask to move it, and resize it, not only *Fill* or *Show all*
-- [ ] Layout: several videos or images side by side at the same time, each sized and placed by hand or by splitting a mask into parts
-- [ ] Light sweep: a hard line runs through the middle of the light
+- [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
 - [ ] Depth and normal maps, with effects that use them
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked

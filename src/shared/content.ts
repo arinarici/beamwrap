@@ -14,12 +14,19 @@ export const FONTS = [
 export type Fit = 'fill' | 'fit'
 export type Scroll = 'off' | 'left' | 'right'
 
+/** Moves a picture away from the middle of its mask, in shares of the mask, and resizes it. */
+export interface Place {
+  x: number
+  y: number
+  zoom: number
+}
+
 /** Slider values run from 0 to 100, with 50 as the normal setting. */
 export type Content =
   | { kind: 'color'; color: string }
   | { kind: 'effect'; effect: EffectId; color: string; speed: number; intensity: number; size: number }
-  | { kind: 'image'; imageId: string; name: string; fit: Fit }
-  | { kind: 'video'; path: string; name: string; fit: Fit }
+  | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
+  | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
   | { kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number }
 
 export type Transition = 'cut' | 'fade' | 'wipe'
@@ -31,11 +38,41 @@ export interface Item {
   duration: number
   /** How this item takes over from the one before it. */
   transition: Transition
+  /** Items sharing a layer play in turn. Higher layers show on top, at the same time. */
+  layer: number
 }
+
+export type Picture = Extract<Content, { kind: 'image' | 'video' }>
+
+export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'
 
 export const MIN_DURATION = 1
 export const MAX_DURATION = 120
 const TRANSITION_SECONDS = 1
+
+/** The items of each layer in playing order, from the bottom layer up. */
+export function rowsOf(items: Item[]): Item[][] {
+  const layers = [...new Set(items.map((i) => i.layer))].sort((a, b) => a - b)
+  return layers.map((layer) => items.filter((i) => i.layer === layer))
+}
+
+/** Puts an item at `index` among the items of `layer`. */
+export function moveItemTo(items: Item[], id: string, layer: number, index: number): Item[] {
+  const item = items.find((i) => i.id === id)
+  if (!item) return items
+  const row = items.filter((i) => i.layer === layer && i.id !== id)
+  const at = Math.min(Math.max(index, 0), row.length)
+  const same = item.layer === layer && items.filter((i) => i.layer === layer).indexOf(item) === at
+  if (same) return items
+  return [...items.filter((i) => i.layer !== layer && i.id !== id), ...row.toSpliced(at, 0, { ...item, layer })]
+}
+
+/** Swaps a layer with the one above it. */
+export function raiseLayer(items: Item[], layer: number): Item[] {
+  const above = Math.min(...items.map((i) => i.layer).filter((l) => l > layer))
+  if (!Number.isFinite(above)) return items
+  return items.map((i) => (i.layer === layer ? { ...i, layer: above } : i.layer === above ? { ...i, layer } : i))
+}
 
 export interface Showing {
   item: Item
@@ -68,26 +105,25 @@ export function showingAt(items: Item[], elapsed: number, hold: string | null): 
   return { item, local, from: { item: before, local: before.duration + local }, reveal: local / length }
 }
 
-/** 0..1 across the whole sequence, for the playhead. */
-export function progressAt(items: Item[], elapsed: number): number {
-  const total = items.reduce((sum, i) => sum + i.duration, 0)
-  return total ? (Math.max(elapsed, 0) % total) / total : 0
-}
-
 const isText = (v: unknown): v is string => typeof v === 'string'
 const isPercent = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 100
 const isColor = (v: unknown): boolean => isText(v) && /^#[0-9a-f]{6}$/i.test(v)
 
+const isPlace = (p: Place): boolean => [p.x, p.y, p.zoom].every(Number.isFinite) && p.zoom > 0
+
 /** Checks an item read from a project file. */
 export function isValidItem(i: Item, hasImage: (id: string) => boolean): boolean {
   const c = i.content
+  if (!Number.isInteger(i.layer) || i.layer < 0) return false
   const timed = isText(i.id) && i.duration >= MIN_DURATION && i.duration <= MAX_DURATION
   if (!timed || !['cut', 'fade', 'wipe'].includes(i.transition)) return false
   if (c.kind === 'color') return isColor(c.color)
   if (c.kind === 'effect')
     return EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size].every(isPercent)
-  if (c.kind === 'image') return hasImage(c.imageId) && ['fill', 'fit'].includes(c.fit)
-  if (c.kind === 'video') return isText(c.path) && isText(c.name) && ['fill', 'fit'].includes(c.fit)
+  if (isPicture(c)) {
+    if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
+    return c.kind === 'image' ? hasImage(c.imageId) : isText(c.path)
+  }
   if (c.kind === 'text')
     return (
       isText(c.text) && isText(c.font) && isColor(c.color) && [c.size, c.speed].every(isPercent) &&

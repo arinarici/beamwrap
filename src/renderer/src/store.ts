@@ -1,12 +1,14 @@
 import { create } from 'zustand'
-import { MAX_DURATION, MIN_DURATION } from '../../shared/content'
-import type { Content, Item } from '../../shared/content'
+import { MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, raiseLayer } from '../../shared/content'
+import type { Content, Item, Place } from '../../shared/content'
+import { cellQuads } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { emptyLayers, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { KEEP, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
-import { encloses, fillShapes, setCurved } from '../../shared/shape'
+import { CENTRED } from '../../shared/place'
+import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
@@ -42,8 +44,8 @@ interface State {
   photoOpacity: number
   /** Item being edited. It stays on screen until it is let go. */
   itemId: string | null
-  /** Choosing what to add next. */
-  adding: boolean
+  /** Choosing what to add: into a layer, after its other items, or on top of everything. */
+  adding: number | 'top' | null
   startedAt: number
   output: OutputStatus
   model: ModelStatus
@@ -69,7 +71,7 @@ export const useStore = create<State>()(() => ({
   mode: 'align',
   photoOpacity: 0.5,
   itemId: null,
-  adding: false,
+  adding: null,
   startedAt: Date.now() / 1000,
   output: { open: false, displayId: null, size: { width: 1920, height: 1080 }, displays: [] },
   model: { state: 'missing' },
@@ -179,7 +181,7 @@ function afterJump(history: History<Doc>, doc: Doc): void {
     selected: null,
     picked: null,
     itemId: doc.masks.some((m) => m.items.some((i) => i.id === get().itemId)) ? get().itemId : null,
-    adding: false,
+    adding: null,
     step: doc.photo ? step : 'photo'
   })
 }
@@ -484,11 +486,11 @@ const now = (): number => Date.now() / 1000
 
 /** Moves between steps. The projector follows: guides while aligning, the show while adding content. */
 export function goTo(step: Step): void {
-  set({ step, selected: null, adding: false, itemId: null })
+  set({ step, selected: null, adding: null, itemId: null })
   if (step === 'align') set({ mode: 'align' })
   if (step !== 'content') return
   const { doc, activeMaskId } = get()
-  set({ mode: 'show' })
+  set({ mode: 'show', startedAt: now() })
   const id = doc.masks.some((m) => m.id === activeMaskId) ? activeMaskId : (doc.masks[0]?.id ?? null)
   if (id) pickMask(id)
 }
@@ -496,29 +498,49 @@ export function goTo(step: Step): void {
 /** A mask with a single item opens it straight away. */
 export function pickMask(id: string): void {
   const items = get().doc.masks.find((m) => m.id === id)?.items ?? []
-  set({ activeMaskId: id, adding: false, itemId: items.length === 1 ? items[0].id : null, startedAt: now() })
+  set({ activeMaskId: id, adding: null, itemId: items.length === 1 ? items[0].id : null })
 }
 
 export function pickItem(id: string): void {
-  set({ itemId: id, adding: false, startedAt: now() })
+  const mask = get().doc.masks.find((m) => m.items.some((i) => i.id === id))
+  if (mask) set({ activeMaskId: mask.id, itemId: id, adding: null })
 }
 
 /** Lets go of the item being edited and plays every mask from the start. */
 export function playAll(): void {
-  set({ itemId: null, adding: false, mode: 'show', startedAt: now() })
+  set({ itemId: null, adding: null, mode: 'show', startedAt: now() })
 }
 
-export function addItem(content: Content, options: { duration?: number; image?: Photo } = {}): void {
-  const { activeMaskId, doc } = get()
-  if (!doc.masks.some((m) => m.id === activeMaskId)) return
+interface AddOptions {
+  duration?: number
+  image?: Photo
+  /** Where to put it. Otherwise whatever the user chose with the Add buttons. */
+  layer?: number | 'top'
+}
+
+/** Goes after the items of its layer, or in a new layer on top. */
+export function addItem(content: Content, options: AddOptions = {}): void {
+  const { activeMaskId, adding, doc } = get()
+  const mask = doc.masks.find((m) => m.id === activeMaskId)
+  if (!mask) return
+  const layers = mask.items.map((i) => i.layer)
+  const wanted = options.layer ?? adding ?? Math.min(...layers, Infinity)
+  const layer = !layers.length ? 0 : wanted === 'top' ? Math.max(...layers) + 1 : wanted
   const duration = Math.min(Math.max(Math.round(options.duration ?? 10), MIN_DURATION), MAX_DURATION)
-  const item: Item = { id: crypto.randomUUID(), content, duration, transition: 'fade' }
+  // On top of something else a picture starts small, so that what is below stays in view.
+  const small = wanted === 'top' && layers.length > 0
+  // After a picture that was given a place in a layout, the next one takes over that place.
+  const before = mask.items.filter((i) => i.layer === layer).map((i) => i.content).filter(isPicture).at(-1)
+  const place = small ? { ...CENTRED, zoom: 0.5 } : before?.fit === 'fit' ? before.place : undefined
+  const placed: Content = isPicture(content) && !content.place && place ? { ...content, fit: 'fit', place } : content
+  const item: Item = { id: crypto.randomUUID(), content: placed, duration, transition: 'fade', layer }
   change(null, (d) => {
-    const next = editMask(activeMaskId!, (m) => ({ ...m, visible: true, items: [...m.items, item] }))(d)
+    const next = editMask(mask.id, (m) => ({ ...m, visible: true, items: [...m.items, item] }))(d)
     const { image } = options
     return image && content.kind === 'image' ? { ...next, images: { ...next.images, [content.imageId]: image } } : next
   })
   pickItem(item.id)
+  set({ startedAt: now() })
 }
 
 export function patchItem(id: string, key: string | null, patch: Partial<Item>): void {
@@ -545,13 +567,74 @@ export function removeItem(id: string): void {
   if (get().activeMaskId) pickMask(get().activeMaskId!)
 }
 
-/** Puts an item at `index` in its mask's sequence. */
-export function moveItem(id: string, index: number): void {
-  const mask = get().doc.masks.find((m) => m.items.some((i) => i.id === id))
-  const from = mask?.items.findIndex((i) => i.id === id) ?? -1
-  if (!mask || index < 0 || index >= mask.items.length || index === from) return
-  const rest = mask.items.filter((i) => i.id !== id)
-  patchMask(mask.id, null, { items: rest.toSpliced(index, 0, mask.items[from]) })
+const maskOf = (itemId: string): Mask | undefined => get().doc.masks.find((m) => m.items.some((i) => i.id === itemId))
+
+export const findItem = (id: string | null): Item | undefined =>
+  get().doc.masks.flatMap((m) => m.items).find((i) => i.id === id)
+
+/** Called again and again during a drag, which counts as one change until `endDrag`. */
+export function moveItem(id: string, layer: number, index: number): void {
+  const mask = maskOf(id)
+  if (!mask) return
+  const items = moveItemTo(mask.items, id, layer, index)
+  if (items !== mask.items) patchMask(mask.id, 'drag-item', { items })
+}
+
+export function raiseRow(maskId: string, layer: number): void {
+  change(null, editMask(maskId, (m) => ({ ...m, items: raiseLayer(m.items, layer) })))
+}
+
+export function placePicture(id: string, key: string | null, place: Place): void {
+  const content = findItem(id)?.content
+  if (content && isPicture(content)) patchItem(id, key, { content: { ...content, place } })
+}
+
+/** Moves the picture being edited by about `dx`, `dy` screen pixels. */
+export function nudgePicture(dx: number, dy: number): boolean {
+  const { itemId } = get()
+  const content = findItem(itemId)?.content
+  if (!itemId || !content || !isPicture(content)) return false
+  const from = content.place ?? CENTRED
+  placePicture(itemId, 'nudge', { ...from, x: from.x + dx / 1000, y: from.y + dy / 1000 })
+  return true
+}
+
+/**
+ * Cuts a mask into parts that each show their own content. The cuts follow
+ * the surface's perspective. The first part keeps what the mask showed.
+ */
+export function splitMask(id: string, columns: number, rows: number): void {
+  const mask = get().doc.masks.find((m) => m.id === id)
+  const frame = mask && cornersOf([mask])
+  if (!mask || !frame) return
+  const { width, height, auto, edits } = mask.layers
+  const [outlineShape] = mask.shapes
+  const straight =
+    mask.shapes.length === 1 && outlineShape.points.length === 4 && outlineShape.points.every((p) => !p.in && !p.out)
+  // Four plain corners give parts that can still be edited as shapes. Anything else is cut pixel by pixel.
+  const plain = straight && !auto.includes(1) && edits.every((v) => v === KEEP)
+  const blank = emptyLayers(width, height)
+  const parts = cellQuads(frame, columns, rows, plain ? 0 : 0.25).map((quad, i): Mask => {
+    const shape: Shape = { id: crypto.randomUUID(), points: quad.map(corner) }
+    const cell = fillShapes([shape], width, height)
+    return {
+      ...mask,
+      id: crypto.randomUUID(),
+      name: `${mask.name}.${i + 1}`,
+      color: COLORS[i % COLORS.length],
+      clicks: [],
+      guess: 'auto',
+      shapes: plain ? [shape] : [],
+      items: i ? [] : mask.items,
+      layers: plain
+        ? { ...blank, shapes: cell }
+        : { ...blank, auto: cell.map((v, k) => (v && isFilled(mask.layers, k) ? 1 : 0)) }
+    }
+  })
+  const usable = parts.filter((p) => cornersOf([p]))
+  change(null, (d) => ({ ...d, masks: d.masks.flatMap((m) => (m.id === id ? usable : [m])) }))
+  // On to the part that still needs content.
+  pickMask((usable.find((p) => !p.items.length) ?? usable[0]).id)
 }
 
 export function toggleMode(): void {

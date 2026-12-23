@@ -1,6 +1,7 @@
 import type { Content, EffectId } from '../../../shared/content'
-import { adjugate, rectQuad, unitToQuad } from '../../../shared/geometry'
+import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
+import { pictureBox } from '../../../shared/place'
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
@@ -23,7 +24,16 @@ export interface ContentDraw {
   content: Content
   /** Seconds since the item came on. */
   local: number
-  /** 0..1, less than 1 while it takes over from the item below it. */
+  /** Lets lower layers show through the dark parts of an effect. */
+  seeThrough: boolean
+}
+
+/** One item taking over from another in the same layer. */
+export interface BlendDraw {
+  kind: 'blend'
+  from: ContentDraw
+  to: ContentDraw
+  /** 0..1 */
   reveal: number
   wipe: boolean
 }
@@ -43,6 +53,7 @@ export type DrawItem =
       outline: number
     }
   | ContentDraw
+  | BlendDraw
 
 const VERTEX = `#version 300 es
 in vec2 aUv;
@@ -88,9 +99,13 @@ out vec4 outColor;
 uniform sampler2D uMask, uPicture;
 uniform mat3 uFrame;
 uniform vec3 uColor;
+uniform vec4 uBox;
 uniform float uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
-uniform bool uWipe, uWholeFrame, uFit;
+uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough;
+
+// How much of what lies below is hidden. Colors are premultiplied by it.
+float cover = 1.0;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -135,27 +150,48 @@ void main() {
     edge = (uGrow - raw) * uPhotoToFrame;
   }
   float front = uReveal * 1.08;
-  a *= uWipe ? 1.0 - smoothstep(front - 0.08, front, uv.x) : uReveal;
+  float arrived = uWipe ? 1.0 - smoothstep(front - 0.08, front, uv.x) : uReveal;
+  a *= uLeaving ? 1.0 - arrived : arrived;
 ${skip ? '  if (a <= 0.0) discard;' : ''}
   vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
-  outColor = vec4(clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0) * a, a);
+  vec3 color = clamp(effect(uv, p, uTime, edge) * uIntensity, 0.0, 1.0);
+  if (uSeeThrough) cover = max(color.r, max(color.g, color.b));
+  outColor = vec4(color, cover) * a;
 }`
 
 const SOLID = 'return uColor;'
 
 const PICTURE = `
-  vec2 s = uv;
-  float ratio = uAspect / uPictureAspect;
-  if ((ratio > 1.0) == uFit) s.x = (uv.x - 0.5) * ratio + 0.5;
-  else s.y = (uv.y - 0.5) / ratio + 0.5;
-  vec3 c = texture(uPicture, s).rgb;
-  bool outside = s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0;
-  return uFit && outside ? vec3(0.0) : c;`
+  vec2 s = (uv - uBox.xy) / uBox.zw + 0.5;
+  vec4 c = texture(uPicture, s);
+  vec2 inside = clamp(1.0 + min(s, 1.0 - s) / max(fwidth(s), 1e-6), 0.0, 1.0);
+  c *= inside.x * inside.y;
+  cover = c.a;
+  return c.rgb;`
 
 const STRIP = `
-  return texture(uPicture, vec2(uv.x * uAspect / uPictureAspect + uShift, uv.y)).rgb;`
+  vec4 c = texture(uPicture, vec2(uv.x * uAspect / uPictureAspect + uShift, uv.y));
+  cover = c.a;
+  return c.rgb;`
+
+const COPY = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uMask;
+void main() { outColor = texture(uMask, vec2(vUv.x, 1.0 - vUv.y)); }`
 
 const STEPS = 48
+
+/** How far one item has taken over from another. */
+interface Mix {
+  reveal: number
+  wipe: boolean
+  leaving: boolean
+}
+
+const WHOLLY: Mix = { reveal: 1, wipe: false, leaving: false }
+const FULL_BOX = { x: 0.5, y: 0.5, w: 1, h: 1 }
 
 const UNIT = rectQuad(0, 0, 1, 1)
 const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: true }
@@ -163,12 +199,6 @@ const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: tr
 function parseColor(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
-}
-
-/** Width over height of a quad, from the average length of opposite sides. */
-export function quadAspect([a, b, c, d]: Quad): number {
-  const side = (p: { x: number; y: number }, q: { x: number; y: number }): number => Math.hypot(p.x - q.x, p.y - q.y)
-  return (side(a, b) + side(d, c)) / (side(a, d) + side(b, c))
 }
 
 interface Program {
@@ -193,6 +223,8 @@ export class SceneRenderer {
   /** Effect time adds up frame by frame, so moving the Speed slider never makes it jump. */
   private clocks = new Map<string, { value: number; last: number }>()
   private mesh: Surface | null = null
+  /** Where two items are mixed before they go on top of what is already drawn. */
+  private mixer: { frame: WebGLFramebuffer; texture: WebGLTexture; size: Size } | null = null
   private blank: WebGLTexture
   readonly pool = new VideoPool()
 
@@ -230,13 +262,15 @@ export class SceneRenderer {
   }
 
   /** Compiled the first time it is needed. */
-  private use(name: 'guides' | 'solid' | 'picture' | 'strip' | EffectId): Program {
+  private use(name: 'guides' | 'copy' | 'solid' | 'picture' | 'strip' | EffectId): Program {
     const { gl } = this
     let program = this.programs.get(name)
     if (!program) {
       const source =
         name === 'guides'
           ? GUIDES
+          : name === 'copy'
+          ? COPY
           : contentShader(
               name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name],
               name !== 'picture' && name !== 'strip'
@@ -335,16 +369,27 @@ export class SceneRenderer {
     this.begin(size)
     const usedTexts = new Set<string>()
     const usedItems = new Set<string>()
+    const show = (item: ContentDraw, mix: Mix): void => {
+      const mask = this.masks.get(item.maskId)?.texture
+      if (!mask) return
+      this.place(item.surface, photo)
+      const frame = item.frame.map((p) => ({ x: p.x / photo.width, y: p.y / photo.height })) as Quad
+      const [a, b, c, d] = item.frame
+      const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
+      usedItems.add(item.itemId)
+      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, now, usedTexts)
+    }
     for (const item of items) {
       if (item.kind === 'content') {
-        const mask = this.masks.get(item.maskId)?.texture
-        if (!mask) continue
-        this.place(item.surface, photo)
-        const frame = item.frame.map((p) => ({ x: p.x / photo.width, y: p.y / photo.height })) as Quad
-        const [a, b, c, d] = item.frame
-        const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
-        usedItems.add(item.itemId)
-        this.content(item, adjugate(unitToQuad(frame)), quadAspect(item.frame), { texture: mask, height }, now, usedTexts)
+        show(item, WHOLLY)
+        continue
+      }
+      if (item.kind === 'blend') {
+        const { reveal, wipe } = item
+        const mixed = this.startMix(size)
+        show(item.from, { reveal, wipe, leaving: true })
+        show(item.to, { reveal, wipe, leaving: false })
+        this.finishMix(mixed)
         continue
       }
       const texture = item.kind === 'photo' ? this.photo?.texture : this.masks.get(item.id)?.texture
@@ -389,8 +434,8 @@ export class SceneRenderer {
     this.place(WHOLE, { width: 1, height: 1 })
     for (const { x, y, width, height, id, content } of tiles) {
       gl.viewport(x, size.height - y - height, width, height)
-      const draw = { itemId: id, content, local: 0, reveal: 1, wipe: false, grow: 0, feather: 0 }
-      this.content(draw, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, now, new Set())
+      const draw = { itemId: id, content, local: 0, grow: 0, feather: 0, seeThrough: false }
+      this.content(draw, WHOLLY, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, now, new Set())
     }
   }
 
@@ -407,8 +452,8 @@ export class SceneRenderer {
 
   /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
   private content(
-    item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'reveal' | 'wipe' | 'grow' | 'feather'>,
-    frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null, now: number, usedTexts: Set<string>
+    item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough'>,
+    mix: Mix, frame: Mat3, aspect: number, mask: { texture: WebGLTexture; height: number } | null, now: number, usedTexts: Set<string>
   ): void {
     const { gl } = this
     const { content } = item
@@ -426,7 +471,8 @@ export class SceneRenderer {
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_2D, picture.texture)
         gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
-        gl.uniform1i(program.at('uFit'), content.kind !== 'text' && content.fit === 'fit' ? 1 : 0)
+        const box = content.kind === 'text' ? FULL_BOX : pictureBox(content.fit, content.place, aspect, picture.aspect)
+        gl.uniform4f(program.at('uBox'), box.x, box.y, box.w, box.h)
         if (strip) {
           const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now)
           const shift = ((travelled / picture.aspect) % 1) * (content.scroll === 'left' ? 1 : -1)
@@ -445,8 +491,10 @@ export class SceneRenderer {
     gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)
     gl.uniform1f(at('uGrow'), item.grow)
     gl.uniform1f(at('uFeather'), item.feather)
-    gl.uniform1f(at('uReveal'), item.reveal)
-    gl.uniform1i(at('uWipe'), item.wipe && item.reveal < 1 ? 1 : 0)
+    gl.uniform1f(at('uReveal'), mix.reveal)
+    gl.uniform1i(at('uWipe'), mix.wipe ? 1 : 0)
+    gl.uniform1i(at('uLeaving'), mix.leaving ? 1 : 0)
+    gl.uniform1i(at('uSeeThrough'), effect && item.seeThrough ? 1 : 0)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, mask?.texture ?? this.blank)
     this.triangles()
@@ -474,7 +522,9 @@ export class SceneRenderer {
       if (!text) {
         const canvas = drawText(content, aspect)
         const texture = this.texture(gl.REPEAT)
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
         this.upload(canvas, true)
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
         text = { texture, aspect: canvas.width / canvas.height }
         this.texts.set(key, text)
       }
@@ -495,6 +545,39 @@ export class SceneRenderer {
       video.aspect = frame.videoWidth / frame.videoHeight
     }
     return video
+  }
+
+  /** From here until `finishMix`, drawing adds up in a texture of its own. */
+  private startMix(size: Size): WebGLTexture {
+    const { gl } = this
+    if (this.mixer?.size.width !== size.width || this.mixer.size.height !== size.height) {
+      if (this.mixer) {
+        gl.deleteFramebuffer(this.mixer.frame)
+        gl.deleteTexture(this.mixer.texture)
+      }
+      const texture = this.texture()
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size.width, size.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      const frame = gl.createFramebuffer()
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+      this.mixer = { frame, texture, size }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.mixer.frame)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    return this.mixer.texture
+  }
+
+  private finishMix(texture: WebGLTexture): void {
+    const { gl } = this
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    this.use('copy')
+    this.place(WHOLE, { width: 1, height: 1 })
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    this.triangles()
   }
 
   private triangles(): void {

@@ -1,62 +1,70 @@
-import type { Content } from '../../../shared/content'
+import type { Place } from '../../../shared/content'
+import { isPicture } from '../../../shared/content'
+import { sideBySide } from '../../../shared/place'
 import type { ChosenVideo, LoadedPhoto } from '../../../shared/types'
-import { addItem, patchItem, replaceImage, set } from '../store'
+import { addItem, findItem, patchItem, replaceImage, set, useStore } from '../store'
 import { t } from '../strings'
-import { videoUrl } from './media'
+import { videoInfo } from './media'
 import { decodePhoto } from './photo'
 
 const VIDEO = /\.(mp4|m4v|mov|webm)$/i
 
-/** Length in seconds. Fails when the file is gone or cannot be played. */
-export function videoLength(path: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const video = document.createElement('video')
-    const finish = (length: number | null): void => {
-      video.onloadeddata = video.onerror = null
-      video.removeAttribute('src')
-      video.load()
-      if (length === null) reject(new Error('unplayable'))
-      else resolve(length)
-    }
-    video.muted = true
-    video.preload = 'auto'
-    video.onloadeddata = () => finish(video.videoWidth ? video.duration : null)
-    video.onerror = () => finish(null)
-    video.src = videoUrl(path)
-  })
+/** Where a new picture goes, or the item whose picture it replaces. */
+interface Target {
+  replace?: string
+  layer?: number | 'top'
+  place?: Place
 }
 
-/** Adds the picture to the current mask, or puts it in place of an item's picture. */
-async function takeImage(load: Promise<LoadedPhoto | null>, itemId?: string): Promise<void> {
+/** A replacement keeps the size and position of the old picture. */
+function look({ replace, place }: Target): { fit: 'fill' | 'fit'; place?: Place } {
+  const old = findItem(replace ?? null)?.content
+  if (old && isPicture(old)) return { fit: old.fit, place: old.place }
+  return place ? { fit: 'fit', place } : { fit: 'fill' }
+}
+
+async function takeImage(load: Promise<LoadedPhoto | null>, target: Target): Promise<void> {
   try {
     const file = await load
     if (!file) return
-    // A projector shows black as no light, so clear parts stay clear.
-    const image = await decodePhoto(file.name, file.data, '#000')
-    const content: Content = { kind: 'image', imageId: crypto.randomUUID(), name: file.name, fit: 'fill' }
-    if (itemId) replaceImage(itemId, content, image)
-    else addItem(content, { image })
+    const image = await decodePhoto(file.name, file.data, true)
+    const content = { kind: 'image' as const, imageId: crypto.randomUUID(), name: file.name, ...look(target) }
+    if (target.replace) replaceImage(target.replace, content, image)
+    else addItem(content, { image, layer: target.layer })
   } catch {
     set({ error: t.errors.image })
   }
 }
 
-async function takeVideo(choice: ChosenVideo | null, itemId?: string): Promise<void> {
+async function takeVideo(choice: ChosenVideo | null, target: Target): Promise<void> {
   if (!choice) return
   try {
-    const length = await videoLength(choice.path)
-    const content: Content = { kind: 'video', ...choice, fit: 'fill' }
-    if (itemId) patchItem(itemId, null, { content })
-    else addItem(content, { duration: Number.isFinite(length) ? length : undefined })
+    const { length } = await videoInfo(choice.path)
+    const content = { kind: 'video' as const, ...choice, ...look(target) }
+    if (target.replace) patchItem(target.replace, null, { content })
+    else addItem(content, { duration: Number.isFinite(length) ? length : undefined, layer: target.layer })
   } catch {
     set({ error: t.errors.video })
   }
 }
 
-export const chooseImage = (itemId?: string): Promise<void> => takeImage(window.api.choosePhoto(), itemId)
-export const chooseVideo = async (itemId?: string): Promise<void> =>
-  takeVideo(await window.api.chooseVideo(), itemId)
+export const chooseImage = (replace?: string): Promise<void> => takeImage(window.api.choosePhoto(), { replace })
+export const chooseVideo = async (replace?: string): Promise<void> =>
+  takeVideo(await window.api.chooseVideo(), { replace })
 
-export function dropContent(file: File): Promise<void> {
-  return VIDEO.test(file.name) ? takeVideo(window.api.videoFile(file)) : takeImage(window.api.readPhoto(file))
+/** Shows dropped files one after another, or all at once next to each other. */
+export async function dropContent(files: File[], together: boolean): Promise<void> {
+  const places = together && files.length > 1 ? sideBySide(files.length) : []
+  // Read the paths now: the drop's files are gone once this event is over.
+  const loads = files.map((f) =>
+    VIDEO.test(f.name) ? { video: window.api.videoFile(f) } : { image: window.api.readPhoto(f) }
+  )
+  const { doc, activeMaskId, itemId } = useStore.getState()
+  const items = doc.masks.find((m) => m.id === activeMaskId)?.items ?? []
+  const layer = together ? 'top' : (items.find((i) => i.id === itemId)?.layer ?? items[0]?.layer)
+  for (const [i, load] of loads.entries()) {
+    const target: Target = { layer, place: places[i] }
+    if (load.video) await takeVideo(load.video, target)
+    else await takeImage(load.image!, target)
+  }
 }

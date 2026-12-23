@@ -6,6 +6,7 @@ import type { Scene } from '../../shared/types'
 import { PointsOverlay } from './components/PointsOverlay'
 import { SceneCanvas } from './components/SceneCanvas'
 import type { DistanceField } from './lib/gl'
+import { decodeImage } from './lib/photo'
 import { activeSurface, allItems, isAnimated, projectorItems } from './lib/scene'
 import './style.css'
 
@@ -23,7 +24,7 @@ function Output(): React.JSX.Element {
     const off = window.api.onToOutput((m) => {
       if (m.type === 'scene') setScene(m.scene)
       else if (m.type === 'image')
-        void createImageBitmap(new Blob([m.data as BlobPart])).then((b) => setImages((i) => new Map(i).set(m.id, b)))
+        void decodeImage(m.data).then((b) => setImages((i) => new Map(i).set(m.id, b)))
       else if (m.type === 'mask')
         setFields((f) => new Map(f).set(m.id, { width: m.width, height: m.height, data: m.distance }))
       else {

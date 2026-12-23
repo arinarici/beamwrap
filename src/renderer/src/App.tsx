@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LoadedPhoto, MenuCommand } from '../../shared/types'
 import { AlignStep } from './components/AlignStep'
 import { ContentStep } from './components/ContentStep'
@@ -9,7 +9,7 @@ import { decodePhoto } from './lib/photo'
 import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectOutput } from './lib/sync'
-import { goTo, loadDoc, nudge, redoChange, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
+import { goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
 import { t } from './strings'
 
@@ -78,12 +78,16 @@ const ARROWS: Record<string, [number, number]> = {
 
 /** Shared by the control panel and the projector window. */
 function handleKey(key: string, shift: boolean): boolean {
-  const { step, mode } = get()
+  const { step, mode, itemId } = get()
   if (step !== 'align' && step !== 'content') return false
   const arrow = ARROWS[key]
+  const by = shift ? 10 : 1
   if (key === ' ') toggleMode()
-  else if (step === 'content' && mode === 'show') return false
-  else if (arrow) nudge(arrow[0] * (shift ? 10 : 1), arrow[1] * (shift ? 10 : 1))
+  else if (step === 'content' && (key === 'Delete' || key === 'Backspace')) {
+    if (!itemId) return false
+    removeItem(itemId)
+  } else if (step === 'content' && mode === 'show') return !!arrow && nudgePicture(arrow[0] * by, arrow[1] * by)
+  else if (arrow) nudge(arrow[0] * by, arrow[1] * by)
   else if (/^[1-4]$/.test(key)) set({ selected: `c${Number(key) - 1}` })
   else return false
   return true
@@ -92,7 +96,10 @@ function handleKey(key: string, shift: boolean): boolean {
 export function App(): React.JSX.Element {
   const { step, doc, savedDoc, fileName, history, mode, error, draft } = useStore()
   const [ready, setReady] = useState(false)
-  const [dragging, setDragging] = useState(false)
+  const [drop, setDrop] = useState<{ together: boolean; many: boolean } | null>(null)
+  const dropTimer = useRef(0)
+  const activeMask = useStore((s) => s.doc.masks.find((m) => m.id === s.activeMaskId) ?? s.doc.masks[0])
+  const addsContent = step === 'content' && !!activeMask
   const choose = useCallback(() => void takePhoto(() => window.api.choosePhoto()), [])
 
   useEffect(() => {
@@ -126,7 +133,7 @@ export function App(): React.JSX.Element {
       const el = e.target
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (isTyping(el) || el instanceof HTMLSelectElement) return
-      if (el instanceof HTMLInputElement && (el.type !== 'range' || e.key !== ' ')) return
+      if (el instanceof HTMLInputElement && (el.type !== 'range' || ![' ', 'Delete', 'Backspace'].includes(e.key))) return
       if (handleKey(e.key, e.shiftKey)) e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
@@ -146,18 +153,25 @@ export function App(): React.JSX.Element {
     <div
       className="app"
       onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
-        setDragging(true)
+        const next = { together: e.clientX > window.innerWidth / 2, many: e.dataTransfer.items.length > 1 }
+        setDrop((old) => (old?.together === next.together && old.many === next.many ? old : next))
+        // Drags that leave the window or are cancelled do not say so. They just go quiet.
+        clearTimeout(dropTimer.current)
+        dropTimer.current = window.setTimeout(() => setDrop(null), 600)
       }}
-      onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
       onDrop={(e) => {
         e.preventDefault()
-        setDragging(false)
-        const file = e.dataTransfer.files[0]
-        if (!file) return
+        clearTimeout(dropTimer.current)
+        setDrop(null)
+        const files = [...e.dataTransfer.files]
+        if (!files.length) return
         // Here a dropped picture is something to project, not a new wall.
-        if (step === 'content' && doc.masks.length) void dropContent(file)
-        else void takePhoto(() => window.api.readPhoto(file))
+        if (addsContent) {
+          const choice = files.length > 1 || activeMask.items.length > 0
+          void dropContent(files, choice && e.clientX > window.innerWidth / 2)
+        } else void takePhoto(() => window.api.readPhoto(files[0]))
       }}
     >
       <header>
@@ -202,7 +216,18 @@ export function App(): React.JSX.Element {
         <ContentStep />
       )}
       <OutputBar mode={mode} showMode={step === 'align' || step === 'content'} />
-      {dragging && <div className="drop-overlay">{step === 'content' ? t.content.drop : t.photo.title}</div>}
+      {drop && (
+        <div className="drop-overlay">
+          {addsContent && (drop.many || activeMask.items.length > 0) ? (
+            <>
+              <div className={drop.together ? '' : 'over'}>{drop.many ? t.content.dropInTurn : t.content.dropNext}</div>
+              <div className={drop.together ? 'over' : ''}>{drop.many ? t.content.dropTogether : t.content.dropOnTop}</div>
+            </>
+          ) : (
+            <div className="over">{addsContent ? t.content.drop : t.photo.title}</div>
+          )}
+        </div>
+      )}
       {error && (
         <div className="toast" role="alert">
           {error}
@@ -247,7 +272,7 @@ function OutputBar({ mode, showMode }: { mode: 'align' | 'show'; showMode: boole
         <>
           {projectors.map((d) => (
             <button key={d.id} className="big primary" onClick={() => void window.api.openOutput(d.id)}>
-              {t.output.start(d.label)}
+              {projectors.length > 1 ? t.output.startOn(d.label) : t.output.start}
             </button>
           ))}
           <button className="big" onClick={() => void window.api.openOutput(null)}>

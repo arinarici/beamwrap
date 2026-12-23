@@ -14,7 +14,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval' blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' models: blob: data:",
+  "connect-src 'self' models: media: blob: data:",
   "img-src 'self' blob: data:",
   "media-src 'self' media:",
   "style-src 'self' 'unsafe-inline'"
