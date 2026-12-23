@@ -125,6 +125,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
+- [ ] Merge masks: turn the parts of a split back into one mask, also after reopening the project. The selected part's content stays
 - [ ] Split: splitting a part again reuses colors, so two masks in the list can look the same
 - [ ] Depth and normal maps, with effects that use them
 - [ ] First-run walkthrough, Turkish interface
