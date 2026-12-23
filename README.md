@@ -149,7 +149,6 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Depth and normal maps from the photo, with effects that follow them
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
-- [ ] Webcam calibration
 
 ## License
 
