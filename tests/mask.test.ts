@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import { emptyHistory, record, redo, undo } from '../src/shared/history'
+import { ADD, ERASE, bounds, emptyLayers, isFilled, paintPolygon, paintStroke, removeSpecks, signedDistance } from '../src/shared/mask'
+
+const at = (x: number, y: number, w: number): number => y * w + x
+
+describe('mask layers', () => {
+  it('fills a polygon exactly', () => {
+    const square = [{ x: 10, y: 5 }, { x: 30, y: 5 }, { x: 30, y: 25 }, { x: 10, y: 25 }]
+    expect(bounds(paintPolygon(emptyLayers(50, 40), square, ADD))).toEqual({ x: 10, y: 5, w: 20, h: 20 })
+  })
+  it('paints and erases without touching the input', () => {
+    const empty = emptyLayers(60, 60)
+    const drawn = paintStroke(empty, [{ x: 10, y: 30 }, { x: 50, y: 30 }], 5, ADD)
+    const cut = paintStroke(drawn, [{ x: 30, y: 30 }], 4, ERASE)
+    expect(bounds(empty)).toBeNull()
+    expect(isFilled(drawn, at(30, 30, 60))).toBe(true)
+    expect(isFilled(cut, at(30, 30, 60))).toBe(false)
+    expect(isFilled(cut, at(15, 30, 60))).toBe(true)
+  })
+  it('keeps brush work when the automatic layer changes', () => {
+    const drawn = paintStroke(emptyLayers(20, 20), [{ x: 10, y: 10 }], 3, ERASE)
+    const redone = { ...drawn, auto: new Uint8Array(400).fill(1) }
+    expect(isFilled(redone, at(10, 10, 20))).toBe(false)
+    expect(isFilled(redone, at(1, 1, 20))).toBe(true)
+  })
+})
+
+describe('removing specks', () => {
+  it('fills pinholes and drops stray dots but keeps real holes', () => {
+    const w = 100
+    const mask = new Uint8Array(w * w)
+    for (let y = 10; y < 80; y++) mask.fill(1, at(10, y, w), at(80, y, w))
+    const clean = mask.slice()
+    for (let y = 40; y < 50; y++) clean.fill(0, at(40, y, w), at(50, y, w))
+    const dirty = clean.slice()
+    dirty[at(20, 20, w)] = 0
+    dirty[at(95, 95, w)] = 1
+    expect(removeSpecks(dirty, w, w)).toEqual(clean)
+  })
+  it('fills a pinhole that has a dot inside it', () => {
+    const w = 100
+    const clean = new Uint8Array(w * w).fill(1)
+    const dirty = clean.slice()
+    for (let y = 40; y < 43; y++) dirty.fill(0, at(40, y, w), at(43, y, w))
+    dirty[at(41, 41, w)] = 1
+    expect(removeSpecks(dirty, w, w)).toEqual(clean)
+  })
+})
+
+describe('signed distance', () => {
+  it('matches a brute-force search', () => {
+    const w = 24
+    let m = emptyLayers(w, w)
+    m = paintStroke(m, [{ x: 6, y: 8 }, { x: 15, y: 12 }], 3, ADD)
+    const d = signedDistance(m)
+    for (let y = 0; y < w; y++)
+      for (let x = 0; x < w; x++) {
+        const filled = isFilled(m, at(x, y, w))
+        let best = Infinity
+        for (let v = -1; v <= w; v++)
+          for (let u = -1; u <= w; u++) {
+            const other = u >= 0 && v >= 0 && u < w && v < w && isFilled(m, at(u, v, w))
+            if (other !== filled) best = Math.min(best, Math.hypot(u - x, v - y))
+          }
+        expect(d[at(x, y, w)]).toBeCloseTo(filled ? 0.5 - best : best - 0.5, 3)
+      }
+  })
+  it('is far outside everywhere for an empty mask', () => {
+    expect(Math.min(...signedDistance(emptyLayers(8, 8)))).toBeGreaterThan(1000)
+  })
+})
+
+describe('history', () => {
+  it('undoes, redoes, and drops redo after a new change', () => {
+    let h = record(emptyHistory<number>(), 1)
+    let value = 2
+    ;[h, value] = undo(h, value)
+    expect(value).toBe(1)
+    ;[h, value] = redo(h, value)
+    expect(value).toBe(2)
+    ;[h, value] = undo(h, value)
+    h = record(h, value)
+    expect(redo(h, 5)[1]).toBe(5)
+  })
+})

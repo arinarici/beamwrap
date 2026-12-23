@@ -1,0 +1,96 @@
+# Projection Mapper
+
+Projection mapping for macOS that anyone can use. Take a photo, click the object, drag four
+corners until the light lands on it. Everything runs on your Mac, with no account and no cloud.
+
+> **Status: phase 1.** Masking and alignment work. Images, video, text and shaders come next;
+> for now, Show mode fills each mask with its color.
+
+## Screenshots
+
+| Make a mask | Align it |
+| --- | --- |
+| ![Selecting a guitar and a box in the photo](docs/screenshots/2-mask.png) | ![Dragging corners in the control panel](docs/screenshots/3-align.png) |
+
+| Projector, Align mode | Projector, Show mode |
+| --- | --- |
+| ![Photo, outlines and points on the projector](docs/screenshots/4-projector-align.png) | ![Only the masks are lit](docs/screenshots/5-projector-show.png) |
+
+## Use it
+
+1. **Connect the projector.** In System Settings → Displays, set it to *extend*, not mirror.
+2. **Photo.** Stand where the projector stands and photograph the wall or object. Drop the photo
+   into the app. JPG, PNG, WebP, TIFF and iPhone HEIC all work.
+3. **Mask.** Click the object. Click again on parts that were missed, or use *Click to remove* on
+   parts that should not be included. For walls and boxes, *Shape* is often quicker: click corner
+   by corner. Brush, eraser and the edge sliders do the fine work.
+4. **Align.** Press *Project on …*, then drag points 1 to 4 until the outline sits on the real
+   object. You can drag in the control panel or directly on the projected image.
+   - Surface not flat? Turn on the *Bend grid* and pull it into place.
+   - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
+5. Press **Space** for Show mode.
+
+### Keys
+
+| Key | Does |
+| --- | --- |
+| Space | Switch between Align and Show mode |
+| 1 to 4 | Select a corner |
+| Arrow keys | Move the selected point by 1 projector pixel (Shift: 10) |
+| Option-click, right-click | Opposite of the current click tool |
+| Pinch, or Cmd + scroll | Zoom the photo |
+| Enter / Esc | Finish / cancel a shape |
+| Esc on the projector | Stop projecting |
+| Cmd+Z / Shift+Cmd+Z | Undo / redo |
+| Cmd+S, Cmd+O, Cmd+N | Save, open, new project |
+
+Your work is saved automatically and comes back when you reopen the app. *Save* writes a `.pmap`
+file you can keep or move to another Mac.
+
+## Install
+
+Build the `.dmg` as shown below and drag the app to Applications. It is not signed with an Apple
+Developer certificate, so a copy downloaded from the internet is blocked the first time: open it
+once, then allow it in System Settings → Privacy & Security.
+
+On first launch the app downloads its selection model (about 40 MB) and keeps it. After that it
+needs no internet connection.
+
+## Develop
+
+Needs macOS and Node.js 22 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+| Script | Does |
+| --- | --- |
+| `npm run dev` | Run with live reload |
+| `npm run build` | Build into `out/` |
+| `npm run dist` | Build the `.dmg` into `release/` (for the Mac type you build on) |
+| `npm test` | Unit tests |
+| `npm run test:e2e` | Drive the real app from photo to projector; refreshes the screenshots |
+| `npm run typecheck` | Check types |
+
+### Where things are
+
+- `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
+  bend grid), `mask.ts` (layers, brush, distance field), `history.ts` (undo).
+- `src/main`: windows, displays, files, model download.
+- `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
+  (`lib/gl.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).
+
+## Roadmap
+
+- [x] Phase 1: automatic masking, perspective matching
+- [ ] Depth and normal maps
+- [ ] Content per mask: images, text, video, shaders, timeline
+- [ ] First-run walkthrough, Turkish interface
+- [ ] Webcam calibration
+
+## License
+
+[MIT](LICENSE). Selection uses [SlimSAM](https://huggingface.co/Xenova/slimsam-77-uniform)
+(Apache 2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0).

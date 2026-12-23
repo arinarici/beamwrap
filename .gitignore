@@ -1,0 +1,19 @@
+node_modules/
+out/
+release/
+.vite/
+*.tsbuildinfo
+.DS_Store
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+
+# AI models are downloaded in the app, never committed
+models/
+*.onnx
+
+# Saved projects and test output
+*.pmap
+test-results/

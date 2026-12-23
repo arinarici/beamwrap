@@ -1,0 +1,53 @@
+import { currentScene, distanceField, dragPoint, set, useStore } from '../store'
+import type { DistanceField } from './gl'
+import type { Photo } from './photo'
+
+/** Keeps the projector window in step, sending pixels only when they change. */
+export function connectOutput(onKey: (key: string, shift: boolean) => boolean): () => void {
+  let photo: Photo | null | undefined
+  let masks = new Map<string, DistanceField>()
+  let live = false
+  let frame = 0
+
+  const push = (): void => {
+    frame = 0
+    const state = useStore.getState()
+    if (!live) return
+    if (state.doc.photo !== photo) {
+      photo = state.doc.photo
+      window.api.sendToOutput({ type: 'photo', data: photo?.data ?? null })
+    }
+    const next = new Map<string, DistanceField>()
+    for (const m of state.doc.masks) {
+      const field = distanceField(m.layers)
+      next.set(m.id, field)
+      if (masks.get(m.id) !== field)
+        window.api.sendToOutput({ type: 'mask', id: m.id, width: field.width, height: field.height, distance: field.data })
+    }
+    masks = next
+    window.api.sendToOutput({ type: 'scene', scene: currentScene(state) })
+  }
+  const schedule = (): void => {
+    if (live) frame ||= requestAnimationFrame(push)
+  }
+
+  const offStore = useStore.subscribe((s) => {
+    if (!s.output.open) live = false
+    schedule()
+  })
+  const offMessages = window.api.onFromOutput((m) => {
+    if (m.type === 'ready') {
+      photo = undefined
+      masks = new Map()
+      live = true
+      schedule()
+    } else if (m.type === 'select') set({ selected: m.id })
+    else if (m.type === 'move') dragPoint(m.id, { x: m.x, y: m.y }, m.phase)
+    else onKey(m.key, m.shift)
+  })
+  return () => {
+    cancelAnimationFrame(frame)
+    offStore()
+    offMessages()
+  }
+}

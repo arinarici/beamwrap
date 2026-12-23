@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { surfaceLines, surfacePoints } from '../../shared/surface'
+import type { Size } from '../../shared/surface'
+import type { Scene } from '../../shared/types'
+import { PointsOverlay } from './components/PointsOverlay'
+import { SceneCanvas } from './components/SceneCanvas'
+import type { DistanceField } from './lib/gl'
+import { activeSurface, projectorItems } from './lib/scene'
+import './style.css'
+
+const viewSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight })
+
+function Output(): React.JSX.Element {
+  const [scene, setScene] = useState<Scene | null>(null)
+  const [photo, setPhoto] = useState<ImageBitmap | null>(null)
+  const [fields, setFields] = useState(new Map<string, DistanceField>())
+  const [size, setSize] = useState(viewSize)
+
+  useEffect(() => {
+    let latest = 0
+    const off = window.api.onToOutput((m) => {
+      if (m.type === 'scene') setScene(m.scene)
+      else if (m.type === 'mask')
+        setFields((f) => new Map(f).set(m.id, { width: m.width, height: m.height, data: m.distance }))
+      else {
+        const mine = ++latest
+        setPhoto(null)
+        setFields(new Map())
+        if (m.data)
+          void createImageBitmap(new Blob([m.data as BlobPart])).then((b) => mine === latest && setPhoto(b))
+      }
+    })
+    const onResize = (): void => setSize(viewSize())
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'Escape') void window.api.closeOutput()
+      else window.api.sendToControl({ type: 'key', key: e.key, shift: e.shiftKey })
+      e.preventDefault()
+    }
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onKey)
+    window.api.sendToControl({ type: 'ready' })
+    return () => {
+      off()
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  if (!scene?.photo) return <></>
+  const surface = activeSurface(scene)
+  const aligning = scene.mode === 'align'
+  const dpr = window.devicePixelRatio
+  return (
+    <div className={aligning ? 'output-view' : 'output-view show'}>
+      <SceneCanvas
+        size={{ width: Math.round(size.width * dpr), height: Math.round(size.height * dpr) }}
+        photoSize={scene.photo}
+        photo={photo}
+        fields={fields}
+        items={projectorItems(scene)}
+      />
+      {aligning && surface && scene.masks.length > 0 && (
+        <PointsOverlay
+          size={size}
+          scale={1.4}
+          points={surfacePoints(surface)}
+          lines={surfaceLines(surface)}
+          selected={scene.selected}
+          onSelect={(id) => window.api.sendToControl({ type: 'select', id })}
+          onMove={(id, to, phase) => window.api.sendToControl({ type: 'move', id, ...to, phase })}
+        />
+      )}
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<Output />)

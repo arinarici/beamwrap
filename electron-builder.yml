@@ -1,0 +1,19 @@
+appId: app.projectionmapper.desktop
+productName: Projection Mapper
+copyright: MIT License
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - LICENSE
+  - '!node_modules/**'
+mac:
+  category: public.app-category.graphics-design
+  target: dmg
+  # No Apple Developer certificate: signed ad hoc so it runs on Apple silicon.
+  identity: '-'
+  hardenedRuntime: false
+dmg:
+  title: Projection Mapper
