@@ -1,4 +1,4 @@
-import { rectQuad } from './geometry'
+import { isUsableQuad, rectQuad } from './geometry'
 import type { Pt, Quad } from './geometry'
 
 /**
@@ -24,29 +24,85 @@ export function isFilled(m: MaskLayers, i: number): boolean {
   return m.edits[i] === KEEP ? m.auto[i] !== 0 : m.edits[i] === ADD
 }
 
-export function bounds(m: MaskLayers): { x: number; y: number; w: number; h: number } | null {
-  let x0 = m.width
-  let y0 = m.height
-  let x1 = -1
-  let y1 = -1
-  for (let y = 0, i = 0; y < m.height; y++)
-    for (let x = 0; x < m.width; x++, i++)
-      if (isFilled(m, i)) {
-        if (x < x0) x0 = x
-        if (x > x1) x1 = x
-        if (y < y0) y0 = y
-        y1 = y
-      }
-  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+/** The tightest convex outline around the mask. Empty for an empty mask. */
+export function outline(m: MaskLayers): Pt[] {
+  const ends: Pt[] = []
+  for (let y = 0; y < m.height; y++) {
+    let first = 0
+    while (first < m.width && !isFilled(m, y * m.width + first)) first++
+    if (first === m.width) continue
+    let last = m.width - 1
+    while (!isFilled(m, y * m.width + last)) last--
+    for (const x of [first, last + 1]) ends.push({ x, y }, { x, y: y + 1 })
+  }
+  return convexHull(ends)
 }
 
-export function unionQuad(rects: { x: number; y: number; w: number; h: number }[]): Quad | null {
-  if (!rects.length) return null
-  const x = Math.min(...rects.map((r) => r.x))
-  const y = Math.min(...rects.map((r) => r.y))
-  const right = Math.max(...rects.map((r) => r.x + r.w))
-  const bottom = Math.max(...rects.map((r) => r.y + r.h))
-  return rectQuad(x, y, right - x, bottom - y)
+function convexHull(points: Pt[]): Pt[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
+  const half = (list: Pt[]): Pt[] => {
+    const chain: Pt[] = []
+    for (const p of list) {
+      while (chain.length > 1 && cross(chain.at(-2)!, chain.at(-1)!, p) <= 0) chain.pop()
+      chain.push(p)
+    }
+    return chain.slice(0, -1)
+  }
+  return [...half(sorted), ...half(sorted.reverse())]
+}
+
+function cross(a: Pt, b: Pt, c: Pt): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+/** How much of the outline four corners must cover to count as four-cornered. */
+const FOUR_CORNERED = 0.9
+
+/**
+ * Where the alignment points go for these masks. A wall, screen or box gets
+ * its own four corners, even when photographed at an angle. Anything else,
+ * such as a guitar, gets the rectangle around it.
+ */
+export function maskCorners(outlines: Pt[][]): Quad | null {
+  const hull = convexHull(outlines.flat())
+  if (hull.length < 3) return null
+  const n = hull.length
+  let area = 0
+  for (let i = 1; i < n - 1; i++) area += cross(hull[0], hull[i], hull[i + 1])
+  // The largest four-cornered shape inside: for each diagonal, the farthest point on either side.
+  let best = 0
+  let corners: Pt[] = []
+  for (let i = 0; i < n; i++)
+    for (let j = i + 2; j < n; j++) {
+      let right = 0
+      let left = 0
+      let a = i
+      let b = j
+      for (let k = i + 1; k < j; k++) {
+        const c = -cross(hull[i], hull[j], hull[k])
+        if (c > right) [right, a] = [c, k]
+      }
+      for (let k = j + 1; k < n + i; k++) {
+        const c = cross(hull[i], hull[j], hull[k % n])
+        if (c > left) [left, b] = [c, k % n]
+      }
+      if (right + left > best) {
+        best = right + left
+        corners = [hull[i], hull[a], hull[j], hull[b]]
+      }
+    }
+  if (best >= area * FOUR_CORNERED) {
+    // The hull runs clockwise on screen, so only the starting corner is left to choose.
+    const sums = corners.map((p) => p.x + p.y)
+    const start = sums.indexOf(Math.min(...sums))
+    const quad = [0, 1, 2, 3].map((k) => corners[(start + k) % 4]) as Quad
+    if (isUsableQuad(quad, 0.02)) return quad
+  }
+  const xs = hull.map((p) => p.x)
+  const ys = hull.map((p) => p.y)
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return rectQuad(x, y, Math.max(...xs) - x, Math.max(...ys) - y)
 }
 
 /** Paints a round brush along `path`. Returns new layers. */

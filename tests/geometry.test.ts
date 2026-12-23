@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { apply, isUsableQuad, quadToQuad, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
-import { fittedSurface, movePhotoPoint, movePoint, rebuild, surfacePoints, warper } from '../src/shared/surface'
+import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints, warper } from '../src/shared/surface'
 
 const near = (a: Pt, b: Pt, eps = 1e-6): void => {
   expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(eps)
@@ -48,6 +48,22 @@ describe('surface', () => {
     const moved = movePhotoPoint(s, 2, { x: 1300, y: 1000 })
     expect(moved.src[2]).toEqual({ x: 1300, y: 1000 })
     samples.forEach((p) => near(warper(moved).point(p), warper(s).point(p)))
+  })
+  it('follows a new mask after aligning, without moving the picture', () => {
+    let s = fittedSurface(photo, output)
+    skewed.forEach((p, i) => (s = movePoint(s, `c${i}`, p)))
+    const corners: Quad = [{ x: 300, y: 200 }, { x: 900, y: 250 }, { x: 950, y: 700 }, { x: 280, y: 720 }]
+    const followed = followMask(s, corners)
+    expect(followed.src).toEqual(corners)
+    samples.forEach((p) => near(warper(followed).point(p), warper(s).point(p)))
+  })
+  it('leaves hand-placed points and bends alone', () => {
+    const corners = rectQuad(300, 200, 500, 400)
+    const placed = movePhotoPoint(fittedSurface(photo, output), 0, { x: 50, y: 60 })
+    expect(followMask(placed, corners)).toBe(placed)
+    const flat = fittedSurface(photo, output)
+    const bent = movePoint(rebuild(flat, flat.src, 4), 'g12', { x: 0.55, y: 0.6 })
+    expect(followMask(bent, corners)).toBe(bent)
   })
   it('does not move anything when a grid is switched on', () => {
     const s = movePoint(fittedSurface(photo, output), 'c1', { x: 0.7, y: 0.2 })

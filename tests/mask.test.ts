@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { emptyHistory, record, redo, undo } from '../src/shared/history'
-import { ADD, ERASE, bounds, emptyLayers, isFilled, paintPolygon, paintStroke, removeSpecks, signedDistance } from '../src/shared/mask'
+import {
+  ADD, ERASE, emptyLayers, isFilled, maskCorners, outline, paintPolygon, paintStroke, removeSpecks, signedDistance
+} from '../src/shared/mask'
+import { rectQuad } from '../src/shared/geometry'
 
 const at = (x: number, y: number, w: number): number => y * w + x
 
 describe('mask layers', () => {
   it('fills a polygon exactly', () => {
     const square = [{ x: 10, y: 5 }, { x: 30, y: 5 }, { x: 30, y: 25 }, { x: 10, y: 25 }]
-    expect(bounds(paintPolygon(emptyLayers(50, 40), square, ADD))).toEqual({ x: 10, y: 5, w: 20, h: 20 })
+    expect(maskCorners([outline(paintPolygon(emptyLayers(50, 40), square, ADD))])).toEqual(square)
   })
   it('paints and erases without touching the input', () => {
     const empty = emptyLayers(60, 60)
     const drawn = paintStroke(empty, [{ x: 10, y: 30 }, { x: 50, y: 30 }], 5, ADD)
     const cut = paintStroke(drawn, [{ x: 30, y: 30 }], 4, ERASE)
-    expect(bounds(empty)).toBeNull()
+    expect(maskCorners([outline(empty)])).toBeNull()
     expect(isFilled(drawn, at(30, 30, 60))).toBe(true)
     expect(isFilled(cut, at(30, 30, 60))).toBe(false)
     expect(isFilled(cut, at(15, 30, 60))).toBe(true)
@@ -23,6 +26,30 @@ describe('mask layers', () => {
     const redone = { ...drawn, auto: new Uint8Array(400).fill(1) }
     expect(isFilled(redone, at(10, 10, 20))).toBe(false)
     expect(isFilled(redone, at(1, 1, 20))).toBe(true)
+  })
+})
+
+describe('mask corners', () => {
+  const drawn = (points: { x: number; y: number }[]) => outline(paintPolygon(emptyLayers(1440, 1920), points, ADD))
+  it('finds the corners of a wall photographed at an angle', () => {
+    // The patch above a TV from the first test on a real wall.
+    const wall = [{ x: 250, y: 560 }, { x: 1040, y: 555 }, { x: 1100, y: 975 }, { x: 255, y: 1005 }]
+    maskCorners([drawn(wall)])!.forEach((p, i) => {
+      expect(Math.hypot(p.x - wall[i].x, p.y - wall[i].y)).toBeLessThan(4)
+    })
+  })
+  it('puts a rectangle around anything that is not four-cornered', () => {
+    const round = Array.from({ length: 60 }, (_, i) => ({
+      x: 700 + 300 * Math.cos((i / 60) * 2 * Math.PI),
+      y: 900 + 400 * Math.sin((i / 60) * 2 * Math.PI)
+    }))
+    const [a, , c] = maskCorners([drawn(round)])!
+    for (const [got, want] of [[a.x, 400], [a.y, 500], [c.x, 1000], [c.y, 1300]]) expect(Math.abs(got - want)).toBeLessThan(3)
+  })
+  it('covers several masks together', () => {
+    const left = drawn(rectQuad(100, 100, 200, 300))
+    const right = drawn(rectQuad(900, 100, 200, 300))
+    expect(maskCorners([left, right])).toEqual(rectQuad(100, 100, 1000, 300))
   })
 })
 

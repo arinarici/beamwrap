@@ -6,7 +6,7 @@ const en = {
   steps: { photo: 'Photo', mask: 'Mask', align: 'Align' },
   photo: {
     title: 'Drop a photo here',
-    hint: 'Photograph the wall or object from where the projector stands, so both see it the same way.',
+    hint: 'Photograph the wall or object from where the projector stands, so both see it the same way. Only what the projector\u2019s light reaches can be mapped.',
     choose: 'Choose photo…',
     openProject: 'Open a project…',
     replaceTitle: 'Your photo',
@@ -60,9 +60,10 @@ const en = {
   },
   align: {
     projector: 'Projector',
-    projectorHint: 'Drag points 1 to 4 until the outline sits on the real object.',
+    projectorHint: 'Drag points 1 to 4 to the same corners in real life.',
     photo: 'Photo',
-    photoHint: 'Optional: put each point on a corner you can easily find in real life.',
+    photoHint: 'This shows which corner is which. Move a point here if another spot is easier to find.',
+    pointsToMask: 'Put points back on the mask',
     target: 'What to align',
     shared: 'Everything together',
     grid: 'Bend grid',

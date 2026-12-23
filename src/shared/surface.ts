@@ -18,6 +18,8 @@ export interface Surface {
   offsets: Pt[]
   /** False until the user moves something. Until then the app keeps it fitted. */
   touched: boolean
+  /** True once the user has placed the photo points by hand. */
+  manual?: boolean
 }
 
 export type PointId = `c${number}` | `g${number}`
@@ -151,7 +153,17 @@ export function rebuild(s: Surface, src: Quad, grid: GridSize): Surface {
 
 export function movePhotoPoint(s: Surface, i: number, to: Pt): Surface {
   const next = rebuild(s, s.src.map((p, k) => (k === i ? to : p)) as Quad, s.grid)
-  return next === s ? s : { ...next, touched: true }
+  return next === s ? s : { ...next, touched: true, manual: true }
+}
+
+/**
+ * Moves the photo points onto `corners` without moving the picture. Leaves the
+ * surface alone when that would undo something the user did by hand.
+ */
+export function followMask(s: Surface, corners: Quad): Surface {
+  const bent = s.offsets.some((o) => Math.hypot(o.x, o.y) > 1e-6)
+  const same = s.src.every((p, i) => p.x === corners[i].x && p.y === corners[i].y)
+  return s.manual || bent || same ? s : rebuild(s, corners, s.grid)
 }
 
 /** Photo shown whole and undistorted, centred on the projector. */

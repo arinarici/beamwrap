@@ -118,8 +118,10 @@ main { flex: 1; min-height: 0; }
 .point-hit { fill: transparent; }
 .point-dot { fill: rgb(10 11 14 / 0.85); stroke: #fff; }
 .point-ring { fill: none; stroke: #fff; }
-.point.selected .point-dot { fill: #000; }
-.point-label { text-anchor: middle; font-weight: 700; font-family: -apple-system, sans-serif; pointer-events: none; }
+.point-corner { fill: rgb(0 0 0 / 0.25); }
+.point-cross { fill: none; }
+.point.selected .point-dot { fill: #fff; }
+.point-label { fill: #101114; text-anchor: middle; font-weight: 700; font-family: -apple-system, sans-serif; pointer-events: none; }
 .photo-points { position: relative; margin: 10px 4px 16px; }
 .photo-points img { display: block; width: 100%; height: 100%; border-radius: 6px; }
 

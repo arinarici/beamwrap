@@ -205,7 +205,10 @@ try {
   await projector.screenshot({ path: `${shots}/4-projector-align.png` })
   await page.getByRole('button', { name: 'Mask 2' }).click()
   await page.getByText('Follow the shared alignment').waitFor()
-  assert.equal((await save()).masks[1].own.grid, 4)
+  const box = (await save()).masks[1].own
+  assert.equal(box.grid, 4)
+  for (const [i, [x, y]] of [[1060, 740], [1400, 740], [1400, 1070], [1060, 1070]].entries())
+    assert.ok(Math.hypot(box.src[i].x - x, box.src[i].y - y) < 6, `point ${i + 1} is not on the box corner`)
   ok('bend grid and separate alignment')
 
   await page.keyboard.press('Space')
@@ -239,6 +242,12 @@ try {
   assert.equal(third.clicks.length, 1)
   assert.deepEqual(problems, [])
   ok('smart selection works with no network')
+  const before = (await save()).shared
+  await page.getByRole('button', { name: 'Delete mask' }).nth(2).click()
+  await page.waitForTimeout(100)
+  const after = (await save()).shared
+  assert.ok(after.touched && after.src[2].x < before.src[2].x - 100, 'points did not follow the masks')
+  ok('points follow the masks after aligning')
   console.log('all passed')
 } catch (e) {
   console.error('problems:', problems)

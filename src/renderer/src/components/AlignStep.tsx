@@ -4,7 +4,7 @@ import type { GridSize, PointId } from '../../../shared/surface'
 import { projectorItems } from '../lib/scene'
 import {
   currentScene, currentSurface, distanceField, dragPhotoPoint, dragPoint, followShared, giveOwnAlignment,
-  resetAlignment, set, setGrid, useStore
+  pointsToMask, resetAlignment, set, setGrid, useStore
 } from '../store'
 import { t } from '../strings'
 import { PointsOverlay } from './PointsOverlay'
@@ -112,6 +112,11 @@ function AlignPanel(): React.JSX.Element {
         <h2>{t.align.photo}</h2>
         <p className="muted">{t.align.photoHint}</p>
         <PhotoPoints />
+        {surface.manual && (
+          <button className="wide" onClick={pointsToMask}>
+            {t.align.pointsToMask}
+          </button>
+        )}
 
         <section className="group">
           <h2>{t.align.target}</h2>

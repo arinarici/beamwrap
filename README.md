@@ -20,12 +20,13 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 
 1. **Connect the projector.** In System Settings → Displays, set it to *extend*, not mirror.
 2. **Photo.** Stand where the projector stands and photograph the wall or object. Drop the photo
-   into the app. JPG, PNG, WebP, TIFF and iPhone HEIC all work.
+   into the app. JPG, PNG, WebP, TIFF and iPhone HEIC all work. Only what the projector's light
+   reaches can be mapped.
 3. **Mask.** Click the object. Click again on parts that were missed, or use *Click to remove* on
    parts that should not be included. For walls and boxes, *Shape* is often quicker: click corner
    by corner. Brush, eraser and the edge sliders do the fine work.
-4. **Align.** Press *Project on …*, then drag points 1 to 4 until the outline sits on the real
-   object. You can drag in the control panel or directly on the projected image.
+4. **Align.** Press *Project on …*. Points 1 to 4 sit on the corners of your mask: drag each one
+   to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
    - Object in front of the wall? Pick its mask under *What to align* to give it its own corners.
 5. Press **Space** for Show mode.

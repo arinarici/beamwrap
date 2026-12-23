@@ -28,6 +28,12 @@ export function PointsOverlay(props: Props): React.JSX.Element {
     return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height }
   }
 
+  const corners = points.filter((p) => p.id[0] === 'c')
+  const middle = {
+    x: corners.reduce((sum, p) => sum + p.at.x, 0) / corners.length,
+    y: corners.reduce((sum, p) => sum + p.at.y, 0) / corners.length
+  }
+
   return (
     <svg
       ref={svg}
@@ -60,7 +66,12 @@ export function PointsOverlay(props: Props): React.JSX.Element {
       ))}
       {points.map(({ id, at }) => {
         const corner = id[0] === 'c' ? Number(id.slice(1)) : -1
-        const r = (corner >= 0 ? 13 : 6) * scale
+        const r = (corner >= 0 ? 12 : 6) * scale
+        // Numbers sit towards the middle: the exact spot stays visible, and a
+        // point at the edge of the projector keeps its number.
+        const dx = (middle.x - at.x) * size.width
+        const dy = (middle.y - at.y) * size.height
+        const reach = (r + 15 * scale) / (Math.hypot(dx, dy) || 1)
         return (
           <g
             key={id}
@@ -81,15 +92,26 @@ export function PointsOverlay(props: Props): React.JSX.Element {
             {id === selected && <circle r={r + 5 * scale} className="point-ring" strokeWidth={2.5 * scale} />}
             <circle
               r={r}
-              className="point-dot"
-              strokeWidth={2 * scale}
+              className={corner >= 0 ? 'point-corner' : 'point-dot'}
+              strokeWidth={2.5 * scale}
               style={corner >= 0 ? { stroke: POINT_COLORS[corner] } : undefined}
             />
-            {corner >= 0 ? (
-              <text className="point-label" fontSize={14 * scale} dy="0.36em" fill={POINT_COLORS[corner]}>
-                {corner + 1}
-              </text>
-            ) : null}
+            {corner >= 0 && (
+              <>
+                <path
+                  className="point-cross"
+                  d={`M${-r} 0H${r}M0 ${-r}V${r}`}
+                  stroke={POINT_COLORS[corner]}
+                  strokeWidth={1.2 * scale}
+                />
+                <g transform={`translate(${dx * reach} ${dy * reach})`}>
+                  <circle r={10 * scale} fill={POINT_COLORS[corner]} />
+                  <text className="point-label" fontSize={14 * scale} dy="0.36em">
+                    {corner + 1}
+                  </text>
+                </g>
+              </>
+            )}
           </g>
         )
       })}

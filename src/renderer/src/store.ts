@@ -1,11 +1,10 @@
 import { create } from 'zustand'
-import { rectQuad } from '../../shared/geometry'
-import type { Pt } from '../../shared/geometry'
+import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { bounds, emptyLayers, removeSpecks, signedDistance, unionQuad } from '../../shared/mask'
+import { emptyLayers, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
-import { fittedSurface, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
+import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Scene } from '../../shared/types'
 import type { DistanceField } from './lib/gl'
@@ -76,18 +75,47 @@ function cached<T>(compute: (m: MaskLayers) => T): (m: MaskLayers) => T {
   }
 }
 
-export const maskBounds = cached(bounds)
+const maskOutline = cached(outline)
+
+/** Runs on every step of a drag, while the masks rarely change: remember recent answers. */
+const recentCorners: { outlines: Pt[][]; corners: Quad | null }[] = []
+
+function cornersOf(masks: Mask[]): Quad | null {
+  const outlines = masks.map((m) => maskOutline(m.layers))
+  const known = recentCorners.find(
+    (r) => r.outlines.length === outlines.length && r.outlines.every((o, i) => o === outlines[i])
+  )
+  if (known) return known.corners
+  const corners = maskCorners(outlines)
+  recentCorners.unshift({ outlines, corners })
+  recentCorners.length = Math.min(recentCorners.length, 16)
+  return corners
+}
+
 export const distanceField = cached(
   (m): DistanceField => ({ width: m.width, height: m.height, data: signedDistance(m) })
 )
 
 // ---- Document changes ----
 
-/** Until the user aligns something, keep the points hugging the masks. */
+/** Keeps the alignment points on the corners of the masks they move. */
 function refit(doc: Doc, output: Size): Doc {
-  if (!doc.photo || doc.shared?.touched) return doc
-  const rects = doc.masks.filter((m) => !m.own).flatMap((m) => maskBounds(m.layers) ?? [])
-  return { ...doc, shared: fittedSurface(doc.photo, output, unionQuad(rects) ?? undefined) }
+  if (!doc.photo) return doc
+  const follow = (s: Surface, masks: Mask[]): Surface => {
+    const corners = cornersOf(masks)
+    return corners ? followMask(s, corners) : s
+  }
+  // Until something is aligned, the photo stays centred on the projector.
+  const base = doc.shared?.touched ? doc.shared : fittedSurface(doc.photo, output)
+  return {
+    ...doc,
+    shared: follow(base, doc.masks.filter((m) => !m.own)),
+    masks: doc.masks.map((m) => {
+      if (!m.own) return m
+      const own = follow(m.own, [m])
+      return own === m.own ? m : { ...m, own }
+    })
+  }
 }
 
 let lastKey: string | null = null
@@ -315,6 +343,14 @@ export function dragPhotoPoint(i: number, to: Pt, phase: DragPhase): void {
   else endDrag()
 }
 
+/** Gives up hand-placed photo points. The picture stays where it is. */
+export function pointsToMask(): void {
+  const { doc, alignMaskId } = get()
+  const own = doc.masks.find((m) => m.id === alignMaskId && m.own)
+  const corners = cornersOf(own ? [own] : doc.masks.filter((m) => !m.own))
+  if (corners) editSurface(null, (s) => ({ ...rebuild(s, corners, s.grid), manual: false }))
+}
+
 /** Moves the selected point by whole projector pixels. */
 export function nudge(dx: number, dy: number): void {
   const { selected, output, mode } = get()
@@ -345,9 +381,8 @@ export function giveOwnAlignment(id: string): void {
   change(null, (doc) => {
     const mask = doc.masks.find((m) => m.id === id)
     if (!mask || !doc.shared) return doc
-    const b = maskBounds(mask.layers)
-    const src = b ? rectQuad(b.x, b.y, b.w, b.h) : doc.shared.src
-    const own = { ...rebuild(doc.shared, src, doc.shared.grid), touched: true }
+    const src = cornersOf([mask]) ?? doc.shared.src
+    const own = { ...rebuild(doc.shared, src, doc.shared.grid), touched: true, manual: false }
     return editMask(id, (m) => ({ ...m, own }))(doc)
   })
   set({ alignMaskId: id, selected: null })
