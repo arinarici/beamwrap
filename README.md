@@ -114,6 +114,8 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [ ] Timeline: remove an item right on the timeline, with a button on the item and the Delete key
 - [ ] Timeline: set an item's time, order and transition there too; in the side panel they sit below the effects, out of sight
 - [ ] Timeline: the keyboard focus ring looks the same as the selected item
+- [ ] Images and videos: drag the picture inside its mask to move it, and resize it, not only *Fill* or *Show all*
+- [ ] Layout: several videos or images side by side at the same time, each sized and placed by hand or by splitting a mask into parts
 - [ ] Light sweep: a hard line runs through the middle of the light
 - [ ] Depth and normal maps, with effects that use them
 - [ ] First-run walkthrough, Turkish interface
