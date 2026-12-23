@@ -126,7 +126,6 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved and resized by hand, or a mask split into parts
 - [ ] Merge masks: turn the parts of a split back into one mask, also after reopening the project. The selected part's content stays
-- [ ] Open a project: a button next to *Save*, in every step. Today it is only in the File menu, and on the Photo step before a photo is chosen
 - [ ] Shapes: a clear way out of editing, with a *Done* button and Esc, that hides the points. Today they stay until another tool is picked
 - [ ] Split: splitting a part again reuses colors, so two masks in the list can look the same
 - [ ] Depth and normal maps, with effects that use them
