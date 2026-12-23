@@ -146,6 +146,7 @@ To add an effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add it
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects that follow them
+- [ ] *Waves* fills the whole mask at every *Size*: smaller means more and finer lines from edge to edge. Today its six lines shrink towards the middle and leave the rest dark. The path of *Moving light* shrinks the same way
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked
 - [ ] Webcam calibration
