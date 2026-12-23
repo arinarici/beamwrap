@@ -83,7 +83,7 @@ function handleKey(key: string, shift: boolean): boolean {
 }
 
 export function App(): React.JSX.Element {
-  const { step, doc, savedDoc, fileName, history, mode, error } = useStore()
+  const { step, doc, savedDoc, fileName, history, mode, error, draft } = useStore()
   const [ready, setReady] = useState(false)
   const [dragging, setDragging] = useState(false)
   const choose = useCallback(() => void takePhoto(() => window.api.choosePhoto()), [])
@@ -169,7 +169,7 @@ export function App(): React.JSX.Element {
           ))}
         </nav>
         <div className="actions">
-          <button className="icon-button" aria-label={t.undo} title={t.undo} disabled={!history.past.length} onClick={undoChange}>
+          <button className="icon-button" aria-label={t.undo} title={t.undo} disabled={!history.past.length && !draft.length} onClick={undoChange}>
             <Icon name="undo" />
           </button>
           <button className="icon-button" aria-label={t.redo} title={t.redo} disabled={!history.future.length} onClick={redoChange}>

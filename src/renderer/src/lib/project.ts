@@ -1,5 +1,8 @@
 import { isUsableQuad } from '../../../shared/geometry'
+import { ADD, KEEP, isFilled, maskCorners, outline } from '../../../shared/mask'
 import type { MaskLayers } from '../../../shared/mask'
+import { corner, encloses, fillShapes } from '../../../shared/shape'
+import type { Shape } from '../../../shared/shape'
 import type { Surface } from '../../../shared/surface'
 import type { MaskInfo } from '../../../shared/types'
 import type { Photo } from './photo'
@@ -16,11 +19,12 @@ export interface Doc {
 
 export const EMPTY_DOC: Doc = { photo: null, masks: [], shared: null }
 
-interface FileV1 {
+/** Version 1 had no `shapes`: drawn outlines were stored as brush work. */
+interface ProjectFile {
   app: 'projection-mapper'
-  version: 1
+  version: 1 | 2
   photo: { name: string; data: string } | null
-  masks: (MaskInfo & { auto: string; edits: string })[]
+  masks: (Omit<MaskInfo, 'shapes'> & { shapes?: Shape[]; auto: string; edits: string })[]
   shared: Surface | null
 }
 
@@ -44,9 +48,9 @@ function pack(data: Uint8Array): Promise<string> {
 const unpack = (text: string): Promise<Uint8Array> => pipe(Uint8Array.fromBase64(text), new DecompressionStream('gzip'))
 
 export async function serialize(doc: Doc): Promise<string> {
-  const file: FileV1 = {
+  const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 1,
+    version: 2,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -67,22 +71,71 @@ function checkSurface(s: Surface | null): void {
   if (!ok) throw new Error('Bad alignment')
 }
 
+function checkShapes(shapes: Shape[]): void {
+  const isPoint = (p: { x: number; y: number } | null): boolean =>
+    p !== null && Number.isFinite(p.x) && Number.isFinite(p.y)
+  const ok = shapes.every(
+    (s) =>
+      typeof s.id === 'string' &&
+      encloses(s.points) &&
+      s.points.every((p) => isPoint(p) && (p.in === null || isPoint(p.in)) && (p.out === null || isPoint(p.out)))
+  )
+  if (!ok) throw new Error('Bad shape')
+}
+
+/**
+ * A four-cornered outline drawn before shapes were editable, turned back into
+ * one. Returns null for anything that is not clearly four straight edges.
+ */
+function recoverShape(layers: MaskLayers): Shape | null {
+  if (layers.auto.includes(1) || layers.edits.some((v) => v !== KEEP && v !== ADD)) return null
+  const corners = maskCorners([outline(layers)])
+  if (!corners) return null
+  const shape: Shape = { id: crypto.randomUUID(), points: corners.map(corner) }
+  const drawn = fillShapes([shape], layers.width, layers.height)
+  let filled = 0
+  let wrong = 0
+  for (let i = 0; i < drawn.length; i++) {
+    const on = isFilled(layers, i)
+    if (on) filled++
+    if (on !== (drawn[i] === 1)) wrong++
+  }
+  return wrong < filled * 0.01 ? shape : null
+}
+
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
-  const file = JSON.parse(text) as FileV1
-  if (file.app !== 'projection-mapper' || file.version !== 1) throw new Error('Unknown format')
+  const file = JSON.parse(text) as ProjectFile
+  if (file.app !== 'projection-mapper' || ![1, 2].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
   if (!file.shared) throw new Error('No alignment')
   checkSurface(file.shared)
   const { width, height } = photo
   const masks = await Promise.all(
-    file.masks.map(async ({ auto, edits, ...info }) => {
+    file.masks.map(async ({ auto, edits, shapes = [], ...info }): Promise<Mask> => {
       checkSurface(info.own)
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
-      const layers = { width, height, auto: await unpack(auto), edits: await unpack(edits) }
+      checkShapes(shapes)
+      const layers: MaskLayers = {
+        width,
+        height,
+        auto: await unpack(auto),
+        shapes: fillShapes(shapes, width, height),
+        edits: await unpack(edits)
+      }
       if (layers.auto.length !== width * height || layers.edits.length !== width * height) throw new Error('Bad mask')
-      return { ...info, layers }
+      const recovered = file.version === 1 ? recoverShape(layers) : null
+      if (!recovered) return { ...info, shapes, layers }
+      return {
+        ...info,
+        shapes: [recovered],
+        layers: {
+          ...layers,
+          shapes: fillShapes([recovered], width, height),
+          edits: new Uint8Array(width * height)
+        }
+      }
     })
   )
   return { photo, masks, shared: file.shared }

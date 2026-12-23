@@ -23,8 +23,11 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    into the app. JPG, PNG, WebP, TIFF and iPhone HEIC all work. Only what the projector's light
    reaches can be mapped.
 3. **Mask.** Click the object. Click again on parts that were missed, or use *Click to remove* on
-   parts that should not be included. For walls and boxes, *Shape* is often quicker: click corner
-   by corner. Brush, eraser and the edge sliders do the fine work.
+   parts that should not be included. Brush, eraser and the edge sliders do the fine work.
+
+   For walls and boxes, *Shape* is often quicker. Click for a corner, or hold and drag for a curve,
+   and click the first point to finish. Shapes stay editable: drag a point to move it, drag a line
+   to bend it, click a line to add a point, double-click a point to switch between corner and curve.
 4. **Align.** Press *Project on …*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
@@ -41,6 +44,9 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | Option-click, right-click | Opposite of the current click tool |
 | Pinch, or Cmd + scroll | Zoom the photo |
 | Enter / Esc | Finish / cancel a shape |
+| Delete | Remove the selected point, or the whole shape |
+| Arrow keys, on a shape | Move the selected point or shape by 1 photo pixel (Shift: 10) |
+| Option-drag a curve handle | Move it without the opposite one |
 | Esc on the projector | Stop projecting |
 | Cmd+Z / Shift+Cmd+Z | Undo / redo |
 | Cmd+S, Cmd+O, Cmd+N | Save, open, new project |
@@ -78,7 +84,8 @@ npm run dev
 ### Where things are
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
-  bend grid), `mask.ts` (layers, brush, distance field), `history.ts` (undo).
+  bend grid), `shape.ts` (pen outlines), `mask.ts` (layers, brush, distance field), `history.ts`
+  (undo).
 - `src/main`: windows, displays, files, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
   (`lib/gl.ts`), smart selection (`lib/segment.worker.ts`), all interface text (`strings.ts`).

@@ -1,3 +1,4 @@
+import type { Shape } from './shape'
 import type { PointId, Size, Surface } from './surface'
 
 export interface Click {
@@ -20,6 +21,8 @@ export interface MaskInfo {
   feather: number
   clicks: Click[]
   guess: GuessSize
+  /** Drawn outlines, kept as points so they can be edited later. */
+  shapes: Shape[]
   /** Own alignment, or null to follow the shared one. */
   own: Surface | null
 }

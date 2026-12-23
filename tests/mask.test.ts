@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { emptyHistory, record, redo, undo } from '../src/shared/history'
 import {
-  ADD, ERASE, emptyLayers, isFilled, maskCorners, outline, paintPolygon, paintStroke, removeSpecks, signedDistance
+  ADD, ERASE, emptyLayers, isFilled, maskCorners, outline, paintStroke, removeSpecks, signedDistance
 } from '../src/shared/mask'
 import { rectQuad } from '../src/shared/geometry'
+import type { Pt } from '../src/shared/geometry'
+import { corner, fillShapes } from '../src/shared/shape'
 
+const polygon = (width: number, height: number, points: Pt[]) => ({
+  ...emptyLayers(width, height),
+  shapes: fillShapes([{ id: 'a', points: points.map(corner) }], width, height)
+})
 const at = (x: number, y: number, w: number): number => y * w + x
 
 describe('mask layers', () => {
   it('fills a polygon exactly', () => {
     const square = [{ x: 10, y: 5 }, { x: 30, y: 5 }, { x: 30, y: 25 }, { x: 10, y: 25 }]
-    expect(maskCorners([outline(paintPolygon(emptyLayers(50, 40), square, ADD))])).toEqual(square)
+    expect(maskCorners([outline(polygon(50, 40, square))])).toEqual(square)
   })
   it('paints and erases without touching the input', () => {
     const empty = emptyLayers(60, 60)
@@ -30,7 +36,7 @@ describe('mask layers', () => {
 })
 
 describe('mask corners', () => {
-  const drawn = (points: { x: number; y: number }[]) => outline(paintPolygon(emptyLayers(1440, 1920), points, ADD))
+  const drawn = (points: Pt[]) => outline(polygon(1440, 1920, points))
   it('finds the corners of a wall photographed at an angle', () => {
     // The patch above a TV from the first test on a real wall.
     const wall = [{ x: 250, y: 560 }, { x: 1040, y: 555 }, { x: 1100, y: 975 }, { x: 255, y: 1005 }]

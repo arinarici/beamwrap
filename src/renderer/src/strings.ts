@@ -33,7 +33,8 @@ const en = {
     remove: 'Click any part that should not be selected.',
     brush: 'Paint over parts to add them.',
     erase: 'Paint over parts to take them away.',
-    shape: 'Click around the edge, corner by corner. Click the first point to finish. Good for walls and boxes.'
+    shape: 'Click for a corner, or hold and drag for a curve. Click the first point to finish.',
+    shapeEdit: 'Drag points to move them. Drag a line to bend it, click a line to add a point. Click outside to draw another shape.'
   },
   mask: {
     list: 'Masks',
@@ -50,6 +51,12 @@ const en = {
     guesses: { auto: 'Auto', small: 'Small', medium: 'Medium', large: 'Large' },
     grow: 'Grow or shrink edge',
     feather: 'Soften edge',
+    editShape: 'Edit shape',
+    point: 'Point',
+    corner: 'Corner',
+    curve: 'Curve',
+    deletePoint: 'Delete point',
+    deleteShape: 'Delete shape',
     clear: 'Clear this mask',
     preparing: 'Reading the photo…',
     selecting: 'Selecting…',

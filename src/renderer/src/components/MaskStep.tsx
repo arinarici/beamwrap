@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { rectQuad } from '../../../shared/geometry'
 import type { Pt } from '../../../shared/geometry'
-import { ADD, ERASE, paintPolygon, paintStroke } from '../../../shared/mask'
+import { ADD, ERASE, paintStroke } from '../../../shared/mask'
 import type { Surface } from '../../../shared/surface'
 import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
 import {
-  addMask, clearMask, clickPhoto, distanceField, editLayers, patchMask, removeMask, set, setGuess, useStore, warmUp
+  addMask, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, editLayers, patchMask, removeMask, set,
+  setGuess, useStore, warmUp
 } from '../store'
 import type { Tool } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 import { SceneCanvas } from './SceneCanvas'
+import { ShapeEditor } from './ShapeEditor'
 import { Slider } from './Slider'
 import { useFit } from './useFit'
 
@@ -19,7 +21,9 @@ const TOOLS: Tool[] = ['add', 'remove', 'brush', 'erase', 'shape']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
 
 export function MaskStep(): React.JSX.Element {
-  const { model, tool, busy } = useStore()
+  const { model, tool, busy, doc, activeMaskId, draft } = useStore()
+  const hasShape = doc.masks.some((m) => m.id === activeMaskId && m.shapes.length > 0)
+  const hint = tool === 'shape' && hasShape && !draft.length ? t.toolHints.shapeEdit : t.toolHints[tool]
   useEffect(warmUp, [model.state])
   return (
     <main className="workspace">
@@ -39,7 +43,7 @@ export function MaskStep(): React.JSX.Element {
           ))}
         </div>
         <p className="hint" role="status">
-          {busy ? t.mask[busy] : model.state !== 'ready' && (tool === 'add' || tool === 'remove') ? t.model.waiting : t.toolHints[tool]}
+          {busy ? t.mask[busy] : model.state !== 'ready' && (tool === 'add' || tool === 'remove') ? t.model.waiting : hint}
         </p>
         <MaskCanvas />
       </section>
@@ -56,7 +60,6 @@ function MaskCanvas(): React.JSX.Element {
   const fit = useFit(viewport, photo)
   const [zoom, setZoom] = useState(1)
   const [stroke, setStroke] = useState<Pt[] | null>(null)
-  const [polygon, setPolygon] = useState<Pt[]>([])
   const [cursor, setCursor] = useState<Pt | null>(null)
   const anchor = useRef<{ photo: Pt; client: Pt } | null>(null)
 
@@ -86,8 +89,6 @@ function MaskCanvas(): React.JSX.Element {
     })
   }
 
-  useEffect(() => setPolygon([]), [tool, activeMaskId, photo])
-
   const toPhoto = (e: { clientX: number; clientY: number }): Pt => {
     const box = surfaceEl.current!.getBoundingClientRect()
     return {
@@ -95,20 +96,6 @@ function MaskCanvas(): React.JSX.Element {
       y: ((e.clientY - box.top) / box.height) * photo.height
     }
   }
-
-  const closePolygon = (points: Pt[]): void => {
-    if (points.length >= 3) editLayers((l) => paintPolygon(l, points, ADD))
-    setPolygon([])
-  }
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setPolygon([])
-      if (e.key === 'Enter' && polygon.length) closePolygon(polygon)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
 
   const zoomTo = (next: number, at?: { clientX: number; clientY: number }): void => {
     const box = viewport.current!.getBoundingClientRect()
@@ -148,14 +135,12 @@ function MaskCanvas(): React.JSX.Element {
     if (tool === 'add' || tool === 'remove') {
       const opposite = e.button === 2 || e.altKey
       clickPhoto({ ...p, add: (tool === 'add') !== opposite })
-    } else if (e.button !== 0) return
-    else if (painting) {
+      return
+    }
+    if (e.button !== 0) return
+    if (painting) {
       e.currentTarget.setPointerCapture(e.pointerId)
       setStroke([p])
-    } else {
-      const first = polygon[0]
-      if (first && polygon.length >= 3 && Math.hypot(p.x - first.x, p.y - first.y) * scale < 14) closePolygon(polygon)
-      else setPolygon([...polygon, p])
     }
   }
 
@@ -209,14 +194,6 @@ function MaskCanvas(): React.JSX.Element {
               />
             )}
             {painting && cursor && <circle className="brush-cursor" cx={cursor.x} cy={cursor.y} r={brushSize / 2} />}
-            {polygon.length > 0 && (
-              <>
-                <polyline className="polygon" points={path(cursor ? [...polygon, cursor] : polygon)} />
-                {polygon.map((p, i) => (
-                  <circle key={i} className={i ? 'vertex' : 'vertex first'} cx={p.x} cy={p.y} r={(i ? 5 : 9) / scale} />
-                ))}
-              </>
-            )}
             {(tool === 'add' || tool === 'remove') &&
               clicks.map((c, i) => (
                 <g key={i} transform={`translate(${c.x} ${c.y}) scale(${1 / scale})`} className={c.add ? 'click' : 'click minus'}>
@@ -225,6 +202,7 @@ function MaskCanvas(): React.JSX.Element {
                 </g>
               ))}
           </svg>
+          {tool === 'shape' && <ShapeEditor mask={active} photo={photo} scale={scale} />}
         </div>
       </div>
       <div className="zoom">
@@ -243,8 +221,10 @@ function MaskCanvas(): React.JSX.Element {
 }
 
 function MaskPanel(): React.JSX.Element {
-  const { doc, activeMaskId, tool, brushSize } = useStore()
+  const { doc, activeMaskId, tool, brushSize, picked } = useStore()
   const active = doc.masks.find((m) => m.id === activeMaskId)
+  const shape = tool === 'shape' ? active?.shapes.find((s) => s.id === picked?.shapeId) : undefined
+  const point = shape && picked && picked.index !== null ? shape.points[picked.index] : undefined
   return (
     <aside className="panel">
       <div className="panel-scroll">
@@ -279,6 +259,37 @@ function MaskPanel(): React.JSX.Element {
         {(tool === 'brush' || tool === 'erase') && (
           <section className="group">
             <Slider label={t.mask.brushSize} value={brushSize} min={4} max={300} onChange={(v) => set({ brushSize: v })} />
+          </section>
+        )}
+
+        {tool !== 'shape' && active && active.shapes.length > 0 && (
+          <section className="group">
+            <button className="wide" onClick={() => set({ tool: 'shape' })}>
+              <Icon name="shape" />
+              {t.mask.editShape}
+            </button>
+          </section>
+        )}
+
+        {shape && (
+          <section className="group">
+            {point && (
+              <div className="field">
+                <span>{t.mask.point}</span>
+                <div className="segmented">
+                  <button aria-pressed={!point.in && !point.out} onClick={() => curvePicked(false)}>
+                    {t.mask.corner}
+                  </button>
+                  <button aria-pressed={!!(point.in || point.out)} onClick={() => curvePicked(true)}>
+                    {t.mask.curve}
+                  </button>
+                </div>
+              </div>
+            )}
+            <button className="wide" onClick={deletePicked}>
+              <Icon name="trash" />
+              {point ? t.mask.deletePoint : t.mask.deleteShape}
+            </button>
           </section>
         )}
 

@@ -2,13 +2,15 @@ import { isUsableQuad, rectQuad } from './geometry'
 import type { Pt, Quad } from './geometry'
 
 /**
- * A mask is two layers the size of the photo: what the AI found (0 or 1), and
- * hand edits on top, so more clicks never wipe out brush work.
+ * A mask is three layers the size of the photo: what the AI found and what was
+ * drawn as shapes (0 or 1), with brush work on top, so that changing a shape
+ * or adding clicks never wipes out the brush.
  */
 export interface MaskLayers {
   width: number
   height: number
   auto: Uint8Array
+  shapes: Uint8Array
   edits: Uint8Array
 }
 
@@ -17,11 +19,12 @@ export const ADD = 1
 export const ERASE = 2
 
 export function emptyLayers(width: number, height: number): MaskLayers {
-  return { width, height, auto: new Uint8Array(width * height), edits: new Uint8Array(width * height) }
+  const blank = new Uint8Array(width * height)
+  return { width, height, auto: blank, shapes: blank, edits: blank }
 }
 
 export function isFilled(m: MaskLayers, i: number): boolean {
-  return m.edits[i] === KEEP ? m.auto[i] !== 0 : m.edits[i] === ADD
+  return m.edits[i] === KEEP ? (m.auto[i] | m.shapes[i]) !== 0 : m.edits[i] === ADD
 }
 
 /** The tightest convex outline around the mask. Empty for an empty mask. */
@@ -128,27 +131,6 @@ export function paintStroke(m: MaskLayers, path: Pt[], radius: number, value: nu
         const ey = py - t * dy
         if (ex * ex + ey * ey <= r * r) edits[y * m.width + x] = value
       }
-  }
-  return { ...m, edits }
-}
-
-/** Fills a polygon (even-odd rule). Returns new layers. */
-export function paintPolygon(m: MaskLayers, polygon: Pt[], value: number): MaskLayers {
-  const edits = m.edits.slice()
-  for (let y = 0; y < m.height; y++) {
-    const cy = y + 0.5
-    const xs: number[] = []
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const a = polygon[i]
-      const b = polygon[j]
-      if (a.y > cy !== b.y > cy) xs.push(a.x + ((cy - a.y) / (b.y - a.y)) * (b.x - a.x))
-    }
-    xs.sort((a, b) => a - b)
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const from = Math.max(0, Math.ceil(xs[k] - 0.5))
-      const to = Math.min(m.width, Math.ceil(xs[k + 1] - 0.5))
-      if (to > from) edits.fill(value, y * m.width + from, y * m.width + to)
-    }
   }
   return { ...m, edits }
 }

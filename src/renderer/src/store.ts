@@ -4,6 +4,8 @@ import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
 import { emptyLayers, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
+import { encloses, fillShapes, setCurved } from '../../shared/shape'
+import type { PenPoint, Shape } from '../../shared/shape'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Scene } from '../../shared/types'
@@ -26,6 +28,10 @@ interface State {
   step: Step
   tool: Tool
   brushSize: number
+  /** Points of the outline being drawn, before it is closed. */
+  draft: PenPoint[]
+  /** Shape being edited, and its picked point if there is one. */
+  picked: { shapeId: string; index: number | null } | null
   activeMaskId: string | null
   /** In Align: edit the active mask's own alignment instead of the shared one. */
   alignMaskId: string | null
@@ -48,6 +54,8 @@ export const useStore = create<State>()(() => ({
   step: 'photo',
   tool: 'add',
   brushSize: 40,
+  draft: [],
+  picked: null,
   activeMaskId: null,
   alignMaskId: null,
   selected: null,
@@ -159,11 +167,17 @@ function afterJump(history: History<Doc>, doc: Doc): void {
     activeMaskId: has(activeMaskId) ? activeMaskId : (doc.masks.at(-1)?.id ?? null),
     alignMaskId: doc.masks.find((m) => m.id === alignMaskId)?.own ? alignMaskId : null,
     selected: null,
+    picked: null,
     step: doc.photo ? step : 'photo'
   })
 }
 
-export const undoChange = (): void => afterJump(...undo(get().history, get().doc))
+/** While drawing an outline, undo takes back its last point. */
+export function undoChange(): void {
+  const { draft, history, doc } = get()
+  if (draft.length) set({ draft: draft.slice(0, -1) })
+  else afterJump(...undo(history, doc))
+}
 export const redoChange = (): void => afterJump(...redo(get().history, get().doc))
 
 export function loadDoc(doc: Doc, fileName: string | null, saved: boolean): void {
@@ -178,6 +192,8 @@ export function loadDoc(doc: Doc, fileName: string | null, saved: boolean): void
     activeMaskId: doc.masks[0]?.id ?? null,
     alignMaskId: null,
     selected: null,
+    picked: null,
+    draft: [],
     pending: null,
     mode: 'align',
     step: !doc.photo ? 'photo' : doc.masks.length && doc.shared?.touched ? 'align' : 'mask'
@@ -213,6 +229,7 @@ export function addMask(): string | null {
     feather: 0,
     clicks: [],
     guess: 'auto',
+    shapes: [],
     own: null,
     layers: emptyLayers(doc.photo.width, doc.photo.height)
   }
@@ -244,8 +261,61 @@ export function clearMask(id: string): void {
   cancelSegment()
   change(
     null,
-    editMask(id, (m) => ({ ...m, clicks: [], grow: 0, feather: 0, layers: emptyLayers(m.layers.width, m.layers.height) }))
+    editMask(id, (m) => ({ ...m, clicks: [], shapes: [], grow: 0, feather: 0, layers: emptyLayers(m.layers.width, m.layers.height) }))
   )
+}
+
+// ---- Shapes ----
+
+function setShapes(mask: Mask, shapes: Shape[]): void {
+  const { width, height } = mask.layers
+  change(
+    null,
+    editMask(mask.id, (m) => ({
+      ...m,
+      visible: true,
+      shapes,
+      layers: { ...m.layers, shapes: fillShapes(shapes, width, height) }
+    }))
+  )
+}
+
+const shapeOwner = (shapeId: string): Mask | undefined =>
+  get().doc.masks.find((m) => m.shapes.some((s) => s.id === shapeId))
+
+export function closeDraft(): void {
+  const { draft } = get()
+  set({ draft: [] })
+  if (!encloses(draft)) return
+  const mask = maskToEdit()
+  if (!mask) return
+  const shape: Shape = { id: crypto.randomUUID(), points: draft }
+  setShapes(mask, [...mask.shapes, shape])
+  set({ picked: { shapeId: shape.id, index: null } })
+}
+
+/** Stores edited points. A shape left with no area is removed. */
+export function setShapePoints(shapeId: string, points: PenPoint[]): void {
+  const mask = shapeOwner(shapeId)
+  if (!mask) return
+  const keep = encloses(points)
+  setShapes(mask, mask.shapes.flatMap((s) => (s.id !== shapeId ? [s] : keep ? [{ ...s, points }] : [])))
+  if (!keep) set({ picked: null })
+}
+
+/** Deletes the picked point, or the whole shape when no point is picked. */
+export function deletePicked(): void {
+  const { picked } = get()
+  const points = picked && shapeOwner(picked.shapeId)?.shapes.find((s) => s.id === picked.shapeId)?.points
+  if (!points) return
+  setShapePoints(picked.shapeId, picked.index === null ? [] : points.toSpliced(picked.index, 1))
+  if (get().picked) set({ picked: { shapeId: picked.shapeId, index: null } })
+}
+
+export function curvePicked(curved: boolean): void {
+  const { picked } = get()
+  const points = picked && shapeOwner(picked.shapeId)?.shapes.find((s) => s.id === picked.shapeId)?.points
+  if (points && picked.index !== null) setShapePoints(picked.shapeId, setCurved(points, picked.index, curved))
 }
 
 // ---- Smart selection ----
