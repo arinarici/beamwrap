@@ -11,7 +11,7 @@ import {
   addMask, chooseMasks, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, editLayers, finishChoice, goTo, mergeMasks,
   patchGroup, patchMask, patchMasks, removeMasks, selectGroup, selectMask, set, setGuess, toggleChoice, ungroup, useStore, warmUp
 } from '../store'
-import type { Tool } from '../store'
+import type { Form, Tool } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 import { MaskList } from './MaskList'
@@ -24,14 +24,18 @@ import { useFit } from './useFit'
 import { useZoom } from './useZoom'
 
 const TOOLS: Tool[] = ['add', 'remove', 'brush', 'erase', 'shape']
+const FORMS: Form[] = ['pen', 'rectangle', 'circle']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
 
 export function MaskStep(): React.JSX.Element {
-  const { models, tool, busy, doc, activeMaskId, choosing, draft } = useStore()
+  const { models, tool, form, busy, doc, activeMaskId, choosing, draft } = useStore()
   const hasShape = doc.masks.some((m) => m.id === activeMaskId && m.shapes.length > 0)
   const model = models.segment
+  const smart = tool === 'add' || tool === 'remove'
   const editing = tool === 'shape' && hasShape && !draft.length
-  const hint = choosing ? t.group.choose : editing ? t.toolHints.shapeEdit : t.toolHints[tool ?? 'none']
+  const hint = choosing
+    ? t.group.choose
+    : tool !== 'shape' ? t.toolHints[tool ?? 'none'] : editing ? t.formEdit(form) : t.formHints[form]
   useEffect(warmUp, [model.state])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -60,8 +64,18 @@ export function MaskStep(): React.JSX.Element {
           ))}
         </div>
         <div className="hint-row">
+          {tool === 'shape' && (
+            <div className="segmented forms">
+              {FORMS.map((name) => (
+                <button key={name} aria-pressed={form === name} onClick={() => set({ form: name, draft: [] })}>
+                  <Icon name={name} />
+                  {t.forms[name]}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="hint" role="status">
-            {busy ? t.mask[busy] : model.state !== 'ready' && (tool === 'add' || tool === 'remove') ? t.model.waiting : hint}
+            {!smart ? hint : busy ? t.mask[busy] : model.state !== 'ready' ? t.model.waiting : hint}
           </p>
           {editing && (
             <button className="title-button primary" onClick={() => set({ tool: null })}>

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Pt } from '../../../shared/geometry'
 import {
-  bendEdge, corner, encloses, hitTest, insertPoint, moveAll, moveHandle, movePenPoint, toPath
+  bendEdge, circle, corner, encloses, hitTest, insertPoint, moveAll, moveHandle, movePenPoint, pullBox, rectangle, toPath
 } from '../../../shared/shape'
 import type { Hit, PenPoint, Shape } from '../../../shared/shape'
 import type { Size } from '../../../shared/surface'
 import type { Mask } from '../lib/project'
-import { closeDraft, curvePicked, deletePicked, set, setShapePoints, useStore } from '../store'
+import { addShape, closeDraft, curvePicked, deletePicked, set, setShapePoints, useStore } from '../store'
 
 interface Props {
   mask: Mask | undefined
@@ -18,6 +18,8 @@ interface Props {
 type Drag =
   /** Placing a point; moving on pulls out its handles. */
   | { kind: 'place'; at: Pt }
+  /** Pulling open a rectangle or circle. */
+  | { kind: 'box'; from: Pt; to: Pt }
   | { kind: 'edit'; hit: Hit; from: Pt; before: PenPoint[]; moved: boolean }
 
 const ARROWS: Record<string, Pt> = {
@@ -29,12 +31,14 @@ const ARROWS: Record<string, Pt> = {
 
 /** The pen: draws outlines, and edits the ones the mask already has. */
 export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
-  const { draft, picked } = useStore()
+  const { draft, picked, form } = useStore()
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const [cursor, setCursor] = useState<Pt | null>(null)
   /** Edited points on their way to the store. The mask itself is redrawn once, at the end. */
   const [live, setLive] = useState<{ shapeId: string; points: PenPoint[] } | null>(null)
+  /** The rectangle or circle being pulled open. */
+  const [pulled, setPulled] = useState<PenPoint[] | null>(null)
   const liveRef = useRef(live)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -57,7 +61,11 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   useEffect(
     () => () => {
       commit()
-      set({ draft: [], picked: null })
+      // The first shape makes a mask of its own and stays picked in it.
+      const { tool, doc, activeMaskId, picked } = useStore.getState()
+      const active = doc.masks.find((m) => m.id === activeMaskId)
+      const stays = tool === 'shape' && active?.shapes.some((s) => s.id === picked?.shapeId)
+      set({ draft: [], picked: stays ? picked : null })
     },
     [mask?.id]
   )
@@ -88,6 +96,19 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
     return moveHandle(before, hit.index, hit.side, { x: old.x + by.x, y: old.y + by.y }, alt)
   }
 
+  /** What a drag has drawn so far, or null while it could still be a click. */
+  const pull = (d: Extract<Drag, { kind: 'box' }>, { shiftKey, altKey }: { shiftKey: boolean; altKey: boolean }): PenPoint[] | null => {
+    const box = pullBox(d.from, d.to, photo, shiftKey, altKey)
+    if (Math.max(box.width, box.height) * scale < 5 || Math.min(box.width, box.height) < 2) return null
+    return form === 'circle' ? circle(box) : rectangle(box)
+  }
+  const dropPulled = (): boolean => {
+    if (drag.current?.kind !== 'box') return false
+    drag.current = null
+    setPulled(null)
+    return true
+  }
+
   const onPointerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -98,6 +119,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
     const hit = grab(p)
     if (!hit) {
       const at = onPhoto(p)
+      if (form !== 'pen') {
+        drag.current = { kind: 'box', from: at, to: at }
+        return set({ picked: null })
+      }
       drag.current = { kind: 'place', at }
       return set({ draft: [...draft, corner(at)], picked: null })
     }
@@ -112,6 +137,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
     setCursor(p)
     const d = drag.current
     if (!d) return
+    if (d.kind === 'box') {
+      d.to = p
+      return setPulled(pull(d, e))
+    }
     if (d.kind === 'place') {
       if (screenDistance(p, d.at) < 5) return
       const out = { x: p.x - d.at.x, y: p.y - d.at.y }
@@ -122,8 +151,14 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
     if (d.moved) preview({ shapeId: d.hit.shapeId, points: edited(d, p, e.altKey) })
   }
 
-  const onPointerUp = (): void => {
+  const onPointerUp = (e: React.PointerEvent): void => {
     const d = drag.current
+    if (d?.kind === 'box') {
+      const points = pull(d, e)
+      dropPulled()
+      if (points) addShape(points)
+      return
+    }
     drag.current = null
     if (d?.kind !== 'edit') return
     if (d.moved) commit()
@@ -148,13 +183,20 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   }
 
   useEffect(() => {
+    // Shift and Option count from the moment they are pressed, not from the next move.
+    const onModifier = (e: KeyboardEvent): void => {
+      if (drag.current?.kind === 'box' && (e.key === 'Shift' || e.key === 'Alt')) setPulled(pull(drag.current, e))
+    }
     const onKey = (e: KeyboardEvent): void => {
+      onModifier(e)
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey) return
       const arrow = ARROWS[e.key]
       if (arrow) {
         const step = e.shiftKey ? 10 : 1
         if (!nudge({ x: arrow.x * step, y: arrow.y * step })) return
-      } else if (e.key === 'Escape') set(draft.length ? { draft: [] } : { tool: null })
+      } else if (e.key === 'Escape') {
+        if (!dropPulled()) set(draft.length ? { draft: [] } : { tool: null })
+      }
       else if (e.key === 'Enter' && draft.length) closeDraft()
       else if (e.key === 'Backspace' || e.key === 'Delete') {
         commit()
@@ -164,7 +206,11 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onModifier)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onModifier)
+    }
   })
 
   const placing = drag.current?.kind === 'place'
@@ -182,7 +228,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={(e) => dropPulled() || onPointerUp(e)}
       onPointerLeave={() => setCursor(null)}
       onDoubleClick={(e) => {
         const hit = grab(locate(e))
@@ -208,6 +254,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
             />
           ))
         )}
+      {pulled && <path className="shape-line draft" d={toPath(pulled, true)} />}
       {pickedPoint && <Handles point={pickedPoint} px={px} />}
       {draft.length > 0 && (
         <>

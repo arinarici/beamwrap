@@ -87,6 +87,75 @@ await new Session().run(async (s) => {
   assert.deepEqual(await outline(), drawn)
   s.ok('the pen draws curves, undo takes back one point, Backspace deletes the shape')
 
+  const stretch = async (from, to, during) => {
+    await page.mouse.move(...(await s.onPhoto(...from)))
+    await page.mouse.down()
+    await page.mouse.move(...(await s.onPhoto(...to)), { steps: 6 })
+    await during?.()
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+  }
+  const size = (points) => ['x', 'y'].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k])))
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
+  // From the bottom right to the top left.
+  await stretch([400, 600], [100, 300])
+  const frame = (await outline())[1]
+  assert.ok(frame.length === 4 && frame.every((p) => !p.in && !p.out))
+  for (const [i, x, y] of [[0, 100, 300], [1, 400, 300], [2, 400, 600], [3, 100, 600]]) near(frame[i], x, y)
+  await s.dragPhoto([400, 300], [430, 280])
+  near((await outline())[1][1], 430, 280)
+  // First the point goes, then the shape.
+  for (const left of [3, undefined]) {
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(100)
+    assert.equal((await outline())[1]?.length, left)
+  }
+  for (let i = 0; i < 3; i++) await s.menu('Undo')
+  await page.waitForTimeout(100)
+  assert.deepEqual((await outline())[1], frame)
+  await s.menu('Undo')
+
+  await page.getByRole('button', { name: 'Circle', exact: true }).click()
+  await stretch([100, 300], [400, 500])
+  const oval = (await outline())[1]
+  assert.ok(oval.length === 4 && oval.every((p) => p.smooth && p.in && p.out))
+  near(oval[0], 250, 300)
+  near(oval[1], 400, 400)
+  await page.keyboard.press('Backspace')
+  // Shift, pressed only after the pointer has stopped, makes it round. Option pulls it open from the middle.
+  await stretch([250, 450], [350, 480], async () => {
+    await page.keyboard.down('Alt')
+    await page.keyboard.down('Shift')
+    await page.waitForTimeout(100)
+    const seen = await page.locator('.shape-line.draft').evaluate((el) => [el.getBBox().width, el.getBBox().height])
+    assert.ok(Math.abs(seen[0] - 200) < 4 && Math.abs(seen[1] - 200) < 4, `the preview is ${seen}`)
+  })
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('Alt')
+  const round = (await outline())[1]
+  near(round[0], 250, 350)
+  const [across, down] = size(round)
+  assert.ok(Math.abs(across - 200) < 4 && Math.abs(across - down) < 0.01, `${across} by ${down}`)
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(100)
+
+  // A click draws nothing, and Esc drops what is being drawn but keeps the tool.
+  await s.clickPhoto(200, 400)
+  await stretch([100, 300], [400, 500], () => page.keyboard.press('Escape'))
+  assert.deepEqual(await outline(), drawn)
+  await page.locator('.shape-editor').waitFor()
+
+  // The first shape makes a mask of its own, and stays selected.
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Delete mask' }).first().click()
+  await stretch([100, 300], [400, 500])
+  await page.getByRole('button', { name: 'Delete shape' }).waitFor()
+  assert.deepEqual((await s.save()).masks.map((m) => m.shapes.length), [1])
+  for (let i = 0; i < 3; i++) await s.menu('Undo')
+  await page.waitForTimeout(200)
+  assert.deepEqual(await outline(), drawn)
+  await page.getByRole('button', { name: 'Pen', exact: true }).click()
+  s.ok('rectangles and circles are drawn in one drag, evenly with Shift, from the middle with Option')
+
   await page.keyboard.press('Escape')
   await page.locator('.shape-editor').waitFor({ state: 'detached' })
   await s.clickPhoto(600, 940)

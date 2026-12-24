@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../src/shared/geometry'
 import {
-  bendEdge, corner, encloses, fillShapes, flatten, hitTest, insertPoint, moveHandle, setCurved
+  bendEdge, circle, corner, encloses, fillShapes, flatten, hitTest, insertPoint, moveHandle, pullBox, rectangle, setCurved
 } from '../src/shared/shape'
 import type { PenPoint } from '../src/shared/shape'
 
@@ -12,15 +12,25 @@ const gap = (line: Pt[], p: Pt): number => Math.min(...line.map((q) => Math.hypo
 describe('shapes', () => {
   it('fills straight and curved outlines', () => {
     expect(area(square)).toBe(6400)
-    // Four points with these handles make a circle.
-    const k = 40 * 0.5523
-    const circle: PenPoint[] = [
-      { x: 100, y: 60, in: { x: -k, y: 0 }, out: { x: k, y: 0 }, smooth: true },
-      { x: 140, y: 100, in: { x: 0, y: -k }, out: { x: 0, y: k }, smooth: true },
-      { x: 100, y: 140, in: { x: k, y: 0 }, out: { x: -k, y: 0 }, smooth: true },
-      { x: 60, y: 100, in: { x: 0, y: k }, out: { x: 0, y: -k }, smooth: true }
-    ]
-    expect(Math.abs(area(circle) / (Math.PI * 1600) - 1)).toBeLessThan(0.01)
+    const round = circle({ x: 60, y: 60, width: 80, height: 80 })
+    expect(Math.abs(area(round) / (Math.PI * 1600) - 1)).toBeLessThan(0.01)
+    for (const p of flatten(round)) expect(Math.abs(Math.hypot(p.x - 100, p.y - 100) - 40)).toBeLessThan(0.05)
+    const oval = circle({ x: 20, y: 60, width: 160, height: 80 })
+    expect(Math.abs(area(oval) / (Math.PI * 3200) - 1)).toBeLessThan(0.01)
+  })
+  it('pulls a box open in any direction, evenly or from its middle, and inside the photo', () => {
+    const room = { width: 200, height: 100 }
+    const box = { x: 50, y: 20, width: 60, height: 30 }
+    expect(pullBox({ x: 50, y: 20 }, { x: 110, y: 50 }, room)).toEqual(box)
+    expect(pullBox({ x: 110, y: 50 }, { x: 50, y: 20 }, room)).toEqual(box)
+    expect(pullBox({ x: 80, y: 35 }, { x: 50, y: 50 }, room, false, true)).toEqual(box)
+    expect(pullBox({ x: 50, y: 20 }, { x: 110, y: 30 }, room, true)).toEqual({ x: 50, y: 20, width: 60, height: 60 })
+    expect(pullBox({ x: 50, y: 20 }, { x: 10, y: 30 }, room, true)).toEqual({ x: 10, y: 20, width: 40, height: 40 })
+    // At the edge of the photo it stops, and an even one stays even.
+    expect(pullBox({ x: 50, y: 20 }, { x: 300, y: 300 }, room)).toEqual({ x: 50, y: 20, width: 150, height: 80 })
+    expect(pullBox({ x: 50, y: 20 }, { x: 300, y: 30 }, room, true)).toEqual({ x: 50, y: 20, width: 80, height: 80 })
+    expect(pullBox({ x: 50, y: 20 }, { x: 300, y: 30 }, room, true, true)).toEqual({ x: 30, y: 0, width: 40, height: 40 })
+    expect(rectangle(box)).toEqual([[50, 20], [110, 20], [110, 50], [50, 50]].map(([x, y]) => corner({ x, y })))
   })
   it('joins overlapping shapes and clips at the photo edge', () => {
     const second = square.map((p) => ({ ...p, x: p.x + 40 }))

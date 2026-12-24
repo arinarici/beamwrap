@@ -28,6 +28,8 @@ import { t } from './strings'
 
 export type Step = 'photo' | 'mask' | 'align' | 'content'
 export type Tool = 'add' | 'remove' | 'brush' | 'erase' | 'shape'
+/** What the shape tool draws. */
+export type Form = 'pen' | 'rectangle' | 'circle'
 
 interface State {
   doc: Doc
@@ -38,6 +40,7 @@ interface State {
   step: Step
   /** Null leaves the masks alone: clicks only pick one. */
   tool: Tool | null
+  form: Form
   brushSize: number
   /** Points of the outline being drawn, before it is closed. */
   draft: PenPoint[]
@@ -91,6 +94,7 @@ export const useStore = create<State>()(() => ({
   fileName: null,
   step: 'photo',
   tool: 'add',
+  form: 'pen',
   brushSize: 40,
   draft: [],
   picked: null,
@@ -566,9 +570,18 @@ function maskToEdit(): Mask | undefined {
   return get().doc.masks.find((m) => m.id === id)
 }
 
-export function editLayers(edit: (layers: MaskLayers, mask: Mask) => MaskLayers): void {
+/** Draws on the active mask. If that takes a new mask, one undo takes back both. */
+function drawOnMask(edit: (m: Mask) => Mask): boolean {
+  const { doc, history } = get()
   const mask = maskToEdit()
-  if (mask) change(null, editMask(mask.id, (m) => ({ ...m, visible: true, layers: edit(m.layers, m) })))
+  if (!mask) return false
+  change(null, editMask(mask.id, (m) => ({ ...edit(m), visible: true })))
+  if (!doc.masks.includes(mask)) set({ history: record(history, doc) })
+  return true
+}
+
+export function editLayers(edit: (layers: MaskLayers, mask: Mask) => MaskLayers): void {
+  drawOnMask((m) => ({ ...m, layers: edit(m.layers, m) }))
 }
 
 export function clearMask(id: string): void {
@@ -581,17 +594,9 @@ export function clearMask(id: string): void {
 
 // ---- Shapes ----
 
-function setShapes(mask: Mask, shapes: Shape[]): void {
-  const { width, height } = mask.layers
-  change(
-    null,
-    editMask(mask.id, (m) => ({
-      ...m,
-      visible: true,
-      shapes,
-      layers: { ...m.layers, shapes: fillShapes(shapes, width, height) }
-    }))
-  )
+function withShapes(m: Mask, shapes: Shape[]): Mask {
+  const { width, height } = m.layers
+  return { ...m, visible: true, shapes, layers: { ...m.layers, shapes: fillShapes(shapes, width, height) } }
 }
 
 const shapeOwner = (shapeId: string): Mask | undefined =>
@@ -600,12 +605,13 @@ const shapeOwner = (shapeId: string): Mask | undefined =>
 export function closeDraft(): void {
   const { draft } = get()
   set({ draft: [] })
-  if (!encloses(draft)) return
-  const mask = maskToEdit()
-  if (!mask) return
-  const shape: Shape = { id: crypto.randomUUID(), points: draft }
-  setShapes(mask, [...mask.shapes, shape])
-  set({ picked: { shapeId: shape.id, index: null } })
+  if (encloses(draft)) addShape(draft)
+}
+
+/** Adds a finished outline to the active mask, or to a new one if there is none. */
+export function addShape(points: PenPoint[]): void {
+  const shape: Shape = { id: crypto.randomUUID(), points }
+  if (drawOnMask((m) => withShapes(m, [...m.shapes, shape]))) set({ picked: { shapeId: shape.id, index: null } })
 }
 
 /** Stores edited points. A shape left with no area is removed. */
@@ -613,7 +619,8 @@ export function setShapePoints(shapeId: string, points: PenPoint[]): void {
   const mask = shapeOwner(shapeId)
   if (!mask) return
   const keep = encloses(points)
-  setShapes(mask, mask.shapes.flatMap((s) => (s.id !== shapeId ? [s] : keep ? [{ ...s, points }] : [])))
+  const shapes = mask.shapes.flatMap((s) => (s.id !== shapeId ? [s] : keep ? [{ ...s, points }] : []))
+  change(null, editMask(mask.id, (m) => withShapes(m, shapes)))
   if (!keep) set({ picked: null })
 }
 

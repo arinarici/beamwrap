@@ -48,9 +48,11 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 3. **Mask.** Click the object. Click again on parts that were missed, or use *Click to remove* on
    parts that should not be included. Brush, eraser and the edge sliders do the fine work.
 
-   For walls and boxes, *Shape* is often quicker. Click for a corner, or hold and drag for a curve,
-   and click the first point to finish. Shapes stay editable: drag a point to move it, drag a line
-   to bend it, click a line to add a point, double-click a point to switch between corner and curve.
+   For walls, boxes and round things, *Shape* is often quicker. *Rectangle* and *Circle* are drawn in one
+   drag; Shift makes them even, Option starts from the middle. With the *Pen*, click for a corner, or hold
+   and drag for a curve, and click the first point to finish. Shapes stay editable: drag a point to move
+   it, drag a line to bend it, click a line to add a point, double-click a point to switch between corner
+   and curve.
    *Done* or Esc hides the points again; double-click a shape to bring them back.
 
    *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together;
@@ -159,6 +161,7 @@ same on another Mac; *Keep in My effects* adds them to the list there.
 | Option-click, right-click | Opposite of the current click tool |
 | Pinch, or Cmd + scroll | Zoom the photo, or the projector's picture in *Align* |
 | Enter / Esc | Finish / cancel a shape |
+| Shift, Option while drawing a rectangle or circle | Even sides, from the middle |
 | Esc | Put the tool away: points hide, and clicks only pick a mask |
 | Delete | Remove the selected point, or the whole shape |
 | Arrow keys, on a shape | Move the selected point or shape by 1 photo pixel (Shift: 10) |
@@ -205,7 +208,7 @@ npm run dev
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
   bend grid), `align.ts` (which masks move together), `group.ts` (which masks show the same),
-  `shape.ts` (pen outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
+  `shape.ts` (drawn outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
   field), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
   in its mask), `fonts.ts` (font families and their styles), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
   `history.ts` (undo).

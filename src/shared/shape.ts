@@ -1,4 +1,5 @@
 import type { Pt } from './geometry'
+import type { Size } from './surface'
 
 /**
  * One point of a drawn outline. Handles are offsets from the point and bend
@@ -26,6 +27,44 @@ const mix = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y
 const distance = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
 
 export const corner = (p: Pt): PenPoint => ({ x: p.x, y: p.y, in: null, out: null, smooth: false })
+
+export interface Box extends Pt, Size {}
+
+/**
+ * The box pulled open from `from` to `to`, inside a photo of size `room`.
+ * `even` gives it equal sides, `centred` keeps `from` in its middle.
+ */
+export function pullBox(from: Pt, to: Pt, room: Size, even = false, centred = false): Box {
+  const free = (start: number, by: number, size: number): number =>
+    Math.max(0, centred ? Math.min(start, size - start) : by < 0 ? start : size - start)
+  const by = minus(to, from)
+  const most = { x: free(from.x, by.x, room.width), y: free(from.y, by.y, room.height) }
+  const side = Math.max(Math.abs(by.x), Math.abs(by.y))
+  const width = Math.min(even ? Math.min(side, most.y) : Math.abs(by.x), most.x)
+  const height = Math.min(even ? Math.min(side, most.x) : Math.abs(by.y), most.y)
+  return {
+    x: centred || by.x < 0 ? from.x - width : from.x,
+    y: centred || by.y < 0 ? from.y - height : from.y,
+    width: centred ? width * 2 : width,
+    height: centred ? height * 2 : height
+  }
+}
+
+export function rectangle({ x, y, width, height }: Box): PenPoint[] {
+  return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }].map(corner)
+}
+
+/** The circle that fills the box, or an oval if its sides differ. */
+export function circle({ x, y, width, height }: Box): PenPoint[] {
+  const rx = width / 2
+  const ry = height / 2
+  // Handles of this length come closest to a true circle.
+  const k = 0.5523
+  return [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }].map((p) => {
+    const out = { x: -p.y * rx * k, y: p.x * ry * k }
+    return { x: x + rx + p.x * rx, y: y + ry + p.y * ry, in: { x: -out.x, y: -out.y }, out, smooth: true }
+  })
+}
 
 /** Whether closing the outline would give it any area. */
 export function encloses(points: PenPoint[]): boolean {

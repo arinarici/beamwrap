@@ -39,10 +39,16 @@ const en = {
     add: 'Click the object. Click again on any part that was missed.',
     remove: 'Click any part that should not be selected.',
     brush: 'Paint over parts to add them.',
-    erase: 'Paint over parts to take them away.',
-    shape: 'Click for a corner, or hold and drag for a curve. Click the first point to finish.',
-    shapeEdit: 'Drag points to move them. Drag a line to bend it, click a line to add a point. Click outside to draw another shape.'
+    erase: 'Paint over parts to take them away.'
   },
+  forms: { pen: 'Pen', rectangle: 'Rectangle', circle: 'Circle' },
+  formHints: {
+    pen: 'Click for a corner, or hold and drag for a curve. Click the first point to finish.',
+    rectangle: 'Hold and drag from one corner to the opposite one. With Shift it becomes a square.',
+    circle: 'Hold and drag across the object. With Shift it becomes perfectly round.'
+  },
+  formEdit: (form: string): string =>
+    `Drag points or lines to change it, click a line to add a point. ${form === 'pen' ? 'Click' : 'Drag'} outside to draw another.`,
   mask: {
     list: 'Masks',
     add: 'New mask',
