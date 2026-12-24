@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { COLORS, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
+import { COLORS, MAX_TILES, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
@@ -410,6 +410,23 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
       {turning}
       <p className="muted">{t.content.placeHint}</p>
       {recentre}
+      <Slider label={t.content.tile} value={c.tiles ?? 1} min={1} max={MAX_TILES} unit="×" onChange={(v) => edit('tiles', { tiles: v > 1 ? v : undefined })} />
+      {(['runX', 'runY'] as const).map((key) => (
+        <Slider key={key} label={t.content[key]} value={c[key] ?? 0} min={-100} max={100} unit="" onChange={(v) => edit(key, { [key]: v || undefined })} />
+      ))}
+      {!!(c.runX || c.runY) && (
+        <button className="wide" onClick={() => edit(null, { runX: undefined, runY: undefined })}>
+          {t.content.standStill}
+        </button>
+      )}
+      <Choice<'own' | 'mine'>
+        label={t.shader.colors}
+        options={['own', 'mine']}
+        names={t.shader.whoseColors}
+        value={c.color ? 'mine' : 'own'}
+        onChange={(v) => edit(null, { color: v === 'own' ? undefined : COLORS[0] })}
+      />
+      {c.color && <ColorField value={c.color} onChange={(color) => edit('color', { color })} />}
       {slider('relief', reliefOf(c), t.content.follow)}
       {slider('shade', c.shade ?? 0)}
       {usesRelief(c) && <ReliefView maskId={maskId} />}

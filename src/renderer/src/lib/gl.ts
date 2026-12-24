@@ -112,8 +112,9 @@ uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift, uShade;
-uniform vec2 uTurn, uSpin, uRoom;
-uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross;
+uniform float uTiles;
+uniform vec2 uTurn, uSpin, uRoom, uRun;
+uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross, uDyed;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
@@ -199,10 +200,12 @@ const wrapped = (body: string): string => `vec3 effect(vec2 uv, vec2 p, float t,
 const SOLID = 'return uColor;'
 
 const PICTURE = `
-  // Its edges stay where they are, so that it goes on covering the mask. What bends in from beyond them is mirrored.
+  // Its edges stay where they are, so that it goes on covering the mask. What bends in from beyond them is mirrored,
+  // or the next tile. The texture's wrapping sees to that.
   vec3 q = uFrame * vec3(vUv, 1.0);
   vec2 s = inPicture(q.xy / q.z);
-  vec4 c = texture(uPicture, abs(mod(inPicture(uv) + 1.0, 2.0) - 1.0));
+  vec4 c = texture(uPicture, inPicture(uv) * uTiles + uRun);
+  if (uDyed) c.rgb = uColor * dot(c.rgb, vec3(0.299, 0.587, 0.114));
   vec2 inside = clamp(1.0 + min(s, 1.0 - s) / max(fwidth(s), 1e-6), 0.0, 1.0);
   c *= inside.x * inside.y;
   // Lit from the top left. What faces straight ahead keeps its brightness.
@@ -267,6 +270,13 @@ interface OwnProgram {
   errors: ShaderError[]
 }
 
+/** What has added up so far. Pictures count in two directions. */
+interface Clock {
+  value: number
+  across: number
+  last: number
+}
+
 interface Picture {
   texture: WebGLTexture
   aspect: number
@@ -291,7 +301,7 @@ export class SceneRenderer {
   private texts = new Map<string, Text>()
   private videos = new Map<string, Picture & { shown: number }>()
   /** Effect time adds up frame by frame, so moving the Speed slider never makes it jump. */
-  private clocks = new Map<string, { value: number; last: number }>()
+  private clocks = new Map<string, Clock>()
   private mesh: Surface | null = null
   /** Where two items are mixed before they go on top of what is already drawn. */
   private mixer: { frame: WebGLFramebuffer; texture: WebGLTexture; size: Size } | null = null
@@ -473,9 +483,8 @@ export class SceneRenderer {
   private upload(source: TexImageSource, mipmaps: boolean): void {
     const { gl } = this
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
-    if (!mipmaps) return
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    if (mipmaps) gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
   }
 
   setPhoto(source: ImageBitmap | null): void {
@@ -663,16 +672,29 @@ export class SceneRenderer {
         if (picture) box = pictureBox(content.fit, content.place, aspect, picture.aspect)
       }
       program = this.use(picture ? (runs ? 'strip' : 'picture') : 'solid')
+      const look = isPicture(content) ? content : null
       // Black until the picture is there.
-      gl.uniform3f(program.at('uColor'), 0, 0, 0)
+      gl.uniform3f(program.at('uColor'), ...parseColor((picture && look?.color) || '#000000'))
       if (picture && box) {
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_2D, picture.texture)
         gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
         gl.uniform4f(program.at('uBox'), box.x, box.y, box.w, box.h)
-        gl.uniform2f(program.at('uTurn'), ...direction(box.turn))
+        const [cos, sin] = direction(box.turn)
+        gl.uniform2f(program.at('uTurn'), cos, sin)
+        const { tiles = 1, runX = 0, runY = 0 } = look ?? {}
+        const isMoving = runX !== 0 || runY !== 0
+        const wrap = runs || isMoving || tiles > 1 ? gl.REPEAT : gl.MIRRORED_REPEAT
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+        gl.uniform1f(program.at('uTiles'), tiles)
+        gl.uniform1i(program.at('uDyed'), look?.color ? 1 : 0)
+        // Counted in heights of a tile and along its own sides, so that resizing or turning it never makes it jump.
+        const rate = (tiles / 50) * 0.35
+        const run = isMoving ? this.clock(item.itemId, (runX * cos - runY * sin) * rate, now, (-runX * sin - runY * cos) * rate) : null
+        gl.uniform2f(program.at('uRun'), run ? -(run.value / picture.aspect) % 1 : 0, run ? -run.across % 1 : 0)
         if (runs && content.kind === 'text') {
-          const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now)
+          const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now).value
           const length = runs === 'along' ? box.h * picture.aspect : (box.w * aspect) / picture.aspect
           const ahead = content.scroll === 'left' || content.scroll === 'up'
           gl.uniform1f(program.at('uShift'), ((travelled / length) % 1) * (ahead ? 1 : -1))
@@ -682,7 +704,7 @@ export class SceneRenderer {
     }
     const { at } = program
     const effect = content.kind === 'effect' || content.kind === 'shader' ? content : null
-    gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now) : 0)
+    gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now).value : 0)
     gl.uniform1f(at('uIntensity'), effect ? effect.intensity / 50 : 1)
     gl.uniform1f(at('uRelief'), reliefOf(content) / 50)
     gl.uniform1f(at('uShade'), isPicture(content) ? (content.shade ?? 0) / 100 : 0)
@@ -724,13 +746,15 @@ export class SceneRenderer {
     }
   }
 
-  private clock(id: string, rate: number, now: number): number {
-    const c = this.clocks.get(id) ?? { value: 0, last: now }
+  private clock(id: string, rate: number, now: number, rateAcross = 0): Clock {
+    const c = this.clocks.get(id) ?? { value: 0, across: 0, last: now }
     // After a pause, such as a hidden window, carry on instead of leaping ahead.
-    c.value += Math.min(Math.max(now - c.last, 0), 0.25) * rate
+    const passed = Math.min(Math.max(now - c.last, 0), 0.25)
+    c.value += passed * rate
+    c.across += passed * rateAcross
     c.last = now
     this.clocks.set(id, c)
-    return c.value
+    return c
   }
 
   /** Text that only moves or turns is not drawn again. */
@@ -742,8 +766,7 @@ export class SceneRenderer {
     let text = this.texts.get(key)
     if (!text) {
       const layout = layoutText(content, aspect)
-      const texture = this.texture(gl.REPEAT)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
+      const texture = this.texture()
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
       this.upload(drawText(content, layout), true)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
@@ -767,7 +790,7 @@ export class SceneRenderer {
     if (video.shown !== frame.currentTime) {
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, video.texture)
-      this.upload(frame, false)
+      this.upload(frame, (content.tiles ?? 1) > 1)
       video.shown = frame.currentTime
       video.aspect = frame.videoWidth / frame.videoHeight
     }

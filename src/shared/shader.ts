@@ -49,7 +49,7 @@ const TYPES = 'void|float|u?int|bool|[biu]?vec[234]|mat[234](?:x[234])?'
 const OURS = [
   'vUv', 'outColor', 'uMask', 'uPicture', 'uShape', 'uNoise', 'uFrame', 'uColor', 'uBox', 'uShapeBox', 'uMaskBox', 'uRelief', 'uGrow',
   'uFeather', 'uAspect', 'uPhotoToFrame', 'uReveal', 'uTime', 'uIntensity', 'uSize', 'uPictureAspect', 'uShift', 'uAcross', 'uTurn', 'uWipe',
-  'uLeaving', 'uWholeFrame', 'uSeeThrough', 'uTint', 'uSpin', 'uRoom', 'uShade', 'turned', 'cover', 'normal', 'depth', 'hash', 'noise', 'fbm', 'shiftHue', 'inPicture', 'effect'
+  'uLeaving', 'uWholeFrame', 'uSeeThrough', 'uTint', 'uTiles', 'uRun', 'uDyed', 'uSpin', 'uRoom', 'uShade', 'turned', 'cover', 'normal', 'depth', 'hash', 'noise', 'fbm', 'shiftHue', 'inPicture', 'effect'
 ]
 /** Words that older GLSL allowed as names. */
 const TAKEN = [

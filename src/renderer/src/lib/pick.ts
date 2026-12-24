@@ -19,7 +19,10 @@ interface Target {
 /** A replacement sits the way the old picture did. */
 function look({ replace, place }: Target): Look {
   const old = findItem(replace ?? null)?.content
-  if (old && isPicture(old)) return { fit: old.fit, place: old.place, relief: old.relief, shade: old.shade }
+  if (old && isPicture(old)) {
+    const { fit, place, relief, shade, tiles, runX, runY, color } = old
+    return { fit, place, relief, shade, tiles, runX, runY, color }
+  }
   return place ? { fit: 'fit', place } : { fit: 'fill' }
 }
 

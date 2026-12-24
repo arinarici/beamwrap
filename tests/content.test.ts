@@ -46,6 +46,12 @@ describe('sequence', () => {
     expect(isValidItem({ ...list[0], content: { ...fire, turn: 90 } }, has)).toBe(true)
     expect(isValidItem({ ...list[0], content: { ...fire, turn: 181 } }, has)).toBe(false)
   })
+  it('takes pictures that repeat, run and have a color of their own', () => {
+    const video = { kind: 'video' as const, path: 'a.mp4', name: 'a', fit: 'fill' as const }
+    const valid = (look: object): boolean => isValidItem({ ...list[0], content: { ...video, ...look } }, () => false)
+    for (const look of [{ tiles: 1 }, { tiles: 20, runX: -100, runY: 100 }, { runX: 0 }, { color: '#ff0000' }]) expect(valid(look)).toBe(true)
+    for (const look of [{ tiles: 0 }, { tiles: 2.5 }, { tiles: 21 }, { runX: 101 }, { runY: NaN }, { color: 'red' }]) expect(valid(look)).toBe(false)
+  })
   it('reads the shape of an object only for what shows it', () => {
     const video = { kind: 'video' as const, path: 'a.mp4', name: 'a', fit: 'fill' as const }
     const valid = (relief?: number, shade?: number): boolean =>

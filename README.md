@@ -81,6 +81,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
      mask, and to quarter turns. Text can be moved and turned the same way. The arrow keys move in small
      steps, and so does *Turn* in the panel, for effects as well: fire can come from the side, waves can run
      upwards.
+   - *Moving textures.* An image or video can repeat and run on without an end. *Tile* sets how many times it
+     repeats from side to side, *Horizontal speed* and *Vertical speed* send it right or left, up or down.
+     Use a seamless texture, or the places where it repeats show. With *Colors* set to *One I pick*, white
+     takes your color and black stays black.
    - *Text.* Type it, then pick any font on this Mac from a list that shows your own words in each one;
      the arrow keys go through them while you watch the wall. *Style* has the font's light, bold, italic or
      condensed versions. Set the size, the room between the letters and the side it stands on. *Horizontal*

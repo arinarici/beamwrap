@@ -37,7 +37,16 @@ export interface Look {
   /** How far it bends to the object's shape, and how strongly that shape is lit, 0 to 100. Unset is not at all. */
   relief?: number
   shade?: number
+  /** How many times it repeats from one side of its box to the other. Unset is once. */
+  tiles?: number
+  /** How fast it runs to the right and up through its box, -100 to 100, coming back in on the other side. Unset stands still. */
+  runX?: number
+  runY?: number
+  /** Shows it in shades of this color. Unset leaves it the colors it has. */
+  color?: string
 }
+
+export const MAX_TILES = 20
 
 /** Slider values run from 0 to 100, with 50 as the normal setting. */
 export type Content =
@@ -248,6 +257,9 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
   if (isPicture(c)) {
     if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
     if (![reliefOf(c), c.shade ?? 0].every(isPercent)) return false
+    const { tiles = 1, runX = 0, runY = 0 } = c
+    if (!Number.isInteger(tiles) || tiles < 1 || tiles > MAX_TILES || ![runX, runY].every((v) => Math.abs(v) <= 100)) return false
+    if (c.color !== undefined && !isColor(c.color)) return false
     return c.kind === 'image' ? has('image', c.imageId) : isText(c.path)
   }
   if (c.kind === 'text')
