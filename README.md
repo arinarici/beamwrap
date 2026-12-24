@@ -53,6 +53,8 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    see [Many objects at once](#many-objects-at-once).
 4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
    to the same corner in real life, in the control panel or directly on the projected image.
+   - A corner lies outside the projector's picture? Drag its point there. The view zooms out until every
+     point is in sight, and the frame shows what the projector reaches.
    - Surface not flat? Turn on the *Bend grid* and pull it into place.
    - Object in front of the wall? Under *What to align*, set its mask to *On its own* and it gets
      corners of its own. Every mask can move with everything, with another mask, or on its own, and
@@ -143,7 +145,7 @@ same on another Mac; *Keep in My effects* adds them to the list there.
 | 1 to 4 | Select a corner |
 | Arrow keys | Move the selected point by 1 projector pixel (Shift: 10) |
 | Option-click, right-click | Opposite of the current click tool |
-| Pinch, or Cmd + scroll | Zoom the photo |
+| Pinch, or Cmd + scroll | Zoom the photo, or the projector's picture in *Align* |
 | Enter / Esc | Finish / cancel a shape |
 | Esc | Put the tool away: points hide, and clicks only pick a mask |
 | Delete | Remove the selected point, or the whole shape |

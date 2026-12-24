@@ -112,6 +112,28 @@ export function surfacePoints(s: Surface): { id: PointId; at: Pt }[] {
   return [...inner, ...corners]
 }
 
+/** What a point keeps from the edge of the view, and how far out the view goes. */
+const ROOM = 0.04
+const FAR = 3
+
+/**
+ * The part of projector space to show so that every point is in sight. It holds
+ * the projector's own picture, 0..1, and grows in steps, so that it stays still
+ * while a point moves a little.
+ */
+export function reachOf(points: Pt[]): { left: number; top: number; right: number; bottom: number } {
+  const reach = (at: number[]): number => {
+    const most = Math.max(...at)
+    return most > 1 ? Math.min(Math.ceil((most + ROOM) * 10) / 10, FAR) : 1
+  }
+  return {
+    left: 1 - reach(points.map((p) => 1 - p.x)),
+    top: 1 - reach(points.map((p) => 1 - p.y)),
+    right: reach(points.map((p) => p.x)),
+    bottom: reach(points.map((p) => p.y))
+  }
+}
+
 /** Grid lines in projector space, for drawing. */
 export function surfaceLines(s: Surface): Pt[][] {
   const h = unitToQuad(s.dst)

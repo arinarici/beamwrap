@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { apply, isUsableQuad, quadToQuad, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
-import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints, warper } from '../src/shared/surface'
+import { fittedSurface, followMask, movePhotoPoint, movePoint, reachOf, rebuild, surfacePoints, warper } from '../src/shared/surface'
 
 const near = (a: Pt, b: Pt, eps = 1e-6): void => {
   expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(eps)
@@ -41,6 +41,16 @@ describe('surface', () => {
   it('refuses a drag that would fold it', () => {
     const s = fittedSurface(photo, output)
     expect(movePoint(s, 'c0', { x: 0.95, y: 0.95 })).toBe(s)
+  })
+  it('shows as much around the projector as its points need, in steps', () => {
+    const inside = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+    expect(reachOf(inside)).toEqual({ left: 0, top: 0, right: 1, bottom: 1 })
+    const view = reachOf([...inside, { x: 0.92, y: 1.3217 }, { x: -0.21, y: 0.5 }])
+    expect(view.bottom).toBeCloseTo(1.4)
+    expect(view.left).toBeCloseTo(-0.3)
+    expect([view.top, view.right]).toEqual([0, 1])
+    expect(reachOf([{ x: 0.92, y: 1.3227 }]).bottom).toBe(view.bottom)
+    expect(reachOf([{ x: 50, y: -50 }])).toEqual({ left: 0, top: -2, right: 3, bottom: 1 })
   })
   it('keeps the picture still when photo points move', () => {
     let s = fittedSurface(photo, output)

@@ -147,6 +147,49 @@ await new Session().run(async (s) => {
   await s.menu('Redo')
   s.ok('undo takes back the whole drag in one step')
 
+  const low = page.locator('.projector [data-point=c3]')
+  const middle = async (what) => {
+    const box = await what.boundingBox()
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const inSight = async (what) => {
+    const [x, y] = await middle(what)
+    const view = await page.locator('.fit-frame').boundingBox()
+    return x > view.x && x < view.x + view.width && y > view.y && y < view.y + view.height
+  }
+  const wide = (await page.locator('.projector').boundingBox()).width
+  const bottom = await page.locator('.projector').boundingBox()
+  await page.mouse.move(...(await middle(low)))
+  await page.mouse.down()
+  const [lowX] = await middle(low)
+  await page.mouse.move(lowX, bottom.y + bottom.height * 1.3, { steps: 8 })
+  assert.equal((await page.locator('.projector').boundingBox()).width, wide, 'the view moves while a point is dragged')
+  await page.mouse.up()
+  const beyond = (await s.save()).shared.dst[3]
+  assert.ok(Math.abs(beyond.y - 1.3) < 0.02, `dropped at ${beyond.y}`)
+  assert.ok((await page.locator('.projector').boundingBox()).width < wide * 0.9, 'the view did not make room')
+  for (const id of ['c0', 'c1', 'c2', 'c3']) assert.ok(await inSight(page.locator(`.projector [data-point=${id}]`)), `${id} is out of sight`)
+  // It can be taken hold of there, without jumping.
+  const [hereX, hereY] = await middle(low)
+  await page.mouse.move(hereX, hereY)
+  await page.mouse.down()
+  await page.mouse.move(hereX + 1, hereY)
+  await page.mouse.up()
+  assert.ok(Math.abs((await s.save()).shared.dst[3].y - beyond.y) < 1e-6)
+  await s.menu('Undo')
+  await page.getByRole('button', { name: 'Zoom out' }).click()
+  assert.equal(await page.locator('.zoom-fit').innerText(), '67%')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  assert.equal(await page.locator('.zoom-fit').innerText(), 'Fit')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  assert.ok((await page.locator('.fit-frame .viewport').evaluate((v) => v.scrollWidth - v.clientWidth)) > 100)
+  await page.locator('.zoom-fit').click()
+  await s.menu('Undo')
+  await page.waitForTimeout(100)
+  assert.deepEqual((await s.save()).shared.dst, saved3.shared.dst)
+  assert.equal((await page.locator('.projector').boundingBox()).width, wide)
+  s.ok('points beyond the projector picture stay in sight, and the view zooms')
+
   await page.getByRole('button', { name: '4×4' }).click()
   await page.locator('.projector [data-point=g12]').waitFor()
   await page.waitForTimeout(200)

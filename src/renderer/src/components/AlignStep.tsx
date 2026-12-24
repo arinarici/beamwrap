@@ -26,8 +26,7 @@ export function AlignStep(): React.JSX.Element {
           <h2>{t.align.projector}</h2>
           <p className="hint">{state.mode === 'align' ? t.align.projectorHint : ''}</p>
         </div>
-        <ProjectorPreview />
-        <p className="hint">{t.align.nudge}</p>
+        <ProjectorPreview hint={t.align.nudge} />
       </section>
       <AlignPanel />
     </main>

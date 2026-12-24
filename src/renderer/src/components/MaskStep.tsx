@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { rectQuad } from '../../../shared/geometry'
 import type { Pt } from '../../../shared/geometry'
 import { membersOf } from '../../../shared/group'
@@ -21,6 +21,7 @@ import { SceneCanvas } from './SceneCanvas'
 import { ShapeEditor } from './ShapeEditor'
 import { Slider } from './Slider'
 import { useFit } from './useFit'
+import { useZoom } from './useZoom'
 
 const TOOLS: Tool[] = ['add', 'remove', 'brush', 'erase', 'shape']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
@@ -81,10 +82,9 @@ function MaskCanvas(): React.JSX.Element {
   const viewport = useRef<HTMLDivElement>(null)
   const surfaceEl = useRef<HTMLDivElement>(null)
   const fit = useFit(viewport, photo)
-  const [zoom, setZoom] = useState(1)
+  const { zoom, buttons } = useZoom(viewport, surfaceEl, 1)
   const [stroke, setStroke] = useState<Pt[] | null>(null)
   const [cursor, setCursor] = useState<Pt | null>(null)
-  const anchor = useRef<{ photo: Pt; client: Pt } | null>(null)
 
   const shown = { width: fit.width * zoom, height: fit.height * zoom }
   const scale = shown.width / photo.width || 1
@@ -120,39 +120,6 @@ function MaskCanvas(): React.JSX.Element {
       y: ((e.clientY - box.top) / box.height) * photo.height
     }
   }
-
-  const zoomTo = (next: number, at?: { clientX: number; clientY: number }): void => {
-    const box = viewport.current!.getBoundingClientRect()
-    const client = at
-      ? { x: at.clientX, y: at.clientY }
-      : { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-    anchor.current = { photo: toPhoto({ clientX: client.x, clientY: client.y }), client }
-    setZoom(Math.min(Math.max(next, 1), 8))
-  }
-
-  // Keep the spot under the pointer still while the size changes.
-  useLayoutEffect(() => {
-    const a = anchor.current
-    if (!a) return
-    anchor.current = null
-    const box = surfaceEl.current!.getBoundingClientRect()
-    viewport.current!.scrollLeft += box.left + (a.photo.x / photo.width) * box.width - a.client.x
-    viewport.current!.scrollTop += box.top + (a.photo.y / photo.height) * box.height - a.client.y
-  }, [zoom, photo])
-
-  // Pinch arrives as ctrl+wheel. React's wheel listeners cannot stop the page from zooming.
-  const onWheel = useRef<(e: WheelEvent) => void>(() => {})
-  onWheel.current = (e) => {
-    if (!e.ctrlKey && !e.metaKey) return
-    e.preventDefault()
-    zoomTo(zoom * Math.exp(-e.deltaY * 0.01), e)
-  }
-  useEffect(() => {
-    const el = viewport.current!
-    const handler = (e: WheelEvent): void => onWheel.current(e)
-    el.addEventListener('wheel', handler, { passive: false })
-    return () => el.removeEventListener('wheel', handler)
-  }, [])
 
   const maskAt = (p: Pt): Mask | undefined =>
     doc.masks.findLast((m) => m.visible && distanceAt(distanceField(m.layers), Math.floor(p.x), Math.floor(p.y)) <= m.grow)
@@ -239,17 +206,7 @@ function MaskCanvas(): React.JSX.Element {
           {tool === 'shape' && <ShapeEditor mask={active} photo={photo} scale={scale} />}
         </div>
       </div>
-      <div className="zoom">
-        <button aria-label={t.mask.zoomOut} disabled={zoom <= 1} onClick={() => zoomTo(zoom / 1.5)}>
-          <Icon name="remove" />
-        </button>
-        <button className="zoom-fit" onClick={() => zoomTo(1)}>
-          {zoom === 1 ? t.mask.zoomFit : `${Math.round(zoom * 100)}%`}
-        </button>
-        <button aria-label={t.mask.zoomIn} disabled={zoom >= 8} onClick={() => zoomTo(zoom * 1.5)}>
-          <Icon name="add" />
-        </button>
-      </div>
+      {buttons}
     </div>
   )
 }
