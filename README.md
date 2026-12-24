@@ -27,9 +27,9 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | --- | --- |
 | ![Contour lines on a guitar, with its depth map](docs/screenshots/10-surface.png) | ![Contour lines on the projector](docs/screenshots/11-projector-surface.png) |
 
-| Write in any font on your Mac |
-| --- |
-| ![Text on the wall, with the list of fonts next to it](docs/screenshots/18-fonts.png) |
+| Write in any font on your Mac | Drag the words where you want them |
+| --- | --- |
+| ![Text on the wall, with the list of fonts next to it](docs/screenshots/18-fonts.png) | ![Text at the top edge of its mask, with a handle to turn it](docs/screenshots/19-text.png) |
 
 | Make effects of your own | Change them with sliders |
 | --- | --- |
@@ -69,8 +69,9 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    surface's perspective by itself.
    - *Move, resize and turn.* Drag an image or video in the preview to move it, drag a corner or
      scroll to resize it, drag the round handle to turn it. It snaps to the middle and the edges of the
-     mask, and to quarter turns. Text can be turned too. *Turn* in the panel does it in small steps, for
-     effects as well: fire can come from the side, waves can run upwards.
+     mask, and to quarter turns. Text can be moved and turned the same way. The arrow keys move in small
+     steps, and so does *Turn* in the panel, for effects as well: fire can come from the side, waves can run
+     upwards.
    - *Text.* Type it, then pick any font on this Mac from a list that shows your own words in each one;
      the arrow keys go through them while you watch the wall. *Style* has the font's light, bold, italic or
      condensed versions. Set the size, the room between the letters and the side it stands on, or let it scroll.

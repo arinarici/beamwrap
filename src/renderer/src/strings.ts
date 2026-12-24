@@ -231,7 +231,7 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     turnHandle: 'Drag to turn',
     straighten: 'Make it straight',
     placeHint: 'Drag it in the picture to move it, a corner to resize it, the round handle to turn it.',
-    turnHint: 'Drag the round handle in the picture to turn the text.',
+    textHint: 'Drag the text in the picture to move it, the round handle to turn it.',
     recentre: 'Put it back in the middle',
     drop: 'Drop an image, video or effect code to show it here',
     dropNext: 'Play it after the others',

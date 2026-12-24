@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { cellQuads, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
-import { boxCorners, boxPoint, inBox, movedPlace, pictureBox, resizedPlace, sideBySide, textBox, turnedBy, turnedRoom, withTurn } from '../src/shared/place'
+import {
+  allowedStep, boxCorners, boxPoint, direction, inBox, movedPlace, pictureBox, placeOf, resizedPlace, sideBySide, textBox, textRoom, turnedBy, turnedRoom,
+  withPlace, withSide, withTurn
+} from '../src/shared/place'
 import type { Box } from '../src/shared/place'
 import { turnOf } from '../src/shared/content'
+import type { TextContent } from '../src/shared/content'
 import { flatOffsets, warper } from '../src/shared/surface'
 
 const start = { x: 0, y: 0, zoom: 1 }
+const text: TextContent = { kind: 'text', text: '', font: '', color: '', size: 1, scroll: 'off', speed: 1 }
 const near = (a: Pt, b: Pt): void => {
   expect(a.x).toBeCloseTo(b.x, 5)
   expect(a.y).toBeCloseTo(b.y, 5)
@@ -91,14 +96,47 @@ describe('turned pictures', () => {
       expect(turnedBy(b, at(b, 10), at(b, to)), `${to}`).toBe(want)
   })
   it('text gets the room the mask has in its direction', () => {
-    expect(textBox(0, 1.6)).toMatchObject({ w: 1, h: 1 })
-    const up = textBox(90, 1.6)
-    expect(up.w * 1.6).toBeCloseTo(1)
-    expect(up.h).toBeCloseTo(1.6)
+    expect(textRoom(0, 1.6)).toEqual([1.6, 1])
+    const [long, tall] = textRoom(90, 1.6)
+    expect(long).toBeCloseTo(1)
+    expect(tall).toBeCloseTo(1.6)
     for (const turn of [10, 45, 80, 135]) for (const i of [-0.999, 0.999]) {
-      const end = boxPoint(textBox(turn, 1.6), i, 0)
+      const end = boxPoint(textBox({ ...text, turn }, textRoom(turn, 1.6)[0], 0.1, 1.6), i, 0)
       expect(Math.min(end.x, end.y, 1 - end.x, 1 - end.y), `${turn}`).toBeGreaterThan(0)
     }
+  })
+  it('text stands on a side of its mask, and moves from there', () => {
+    const at = (more: Partial<TextContent>): Box => textBox({ ...text, ...more }, 0.4, 0.2, 2)
+    expect(at({})).toMatchObject({ x: 0.5, y: 0.5, w: 0.2, h: 0.2 })
+    near(boxPoint(at({ side: 'left' }), -1, 0), { x: 0.03, y: 0.5 })
+    near(boxPoint(at({ side: 'right' }), 1, 0), { x: 0.97, y: 0.5 })
+    near(boxPoint(at({ side: 'left', turn: 90 }), -1, 0), { x: 0.5, y: 0.03 })
+    near(at({ x: 0.1, y: -0.2 }), { x: 0.6, y: 0.3 })
+    near(at({ x: 0.1, y: -0.2, turn: 33 }), { x: 0.6, y: 0.3 })
+    near(boxPoint(at({ x: 0.1, y: -0.2, side: 'left' }), -1, 0), { x: 0.13, y: 0.3 })
+  })
+  it('moved text snaps with its own edges, wherever it started', () => {
+    const left: TextContent = { ...text, side: 'left', x: 0.1 }
+    const box = textBox(left, 0.4, 0.2, 2)
+    const moved = withPlace(left, movedPlace(placeOf(left)!, box, { x: 0.665, y: 0.21 }))
+    near(boxPoint(textBox(moved as TextContent, 0.4, 0.2, 2), 1, 0), { x: 1, y: 0.71 })
+    const back = withPlace(text, movedPlace({ x: 0.1, y: 0.7, zoom: 1 }, textBox({ ...text, x: 0.1, y: 0.7 }, 0.4, 0.2, 2), { x: -0.103, y: -0.695 }))
+    expect(JSON.stringify(back)).toBe(JSON.stringify(text))
+  })
+  it('scrolling text only moves across', () => {
+    const scrolls: TextContent = { ...text, scroll: 'left', x: 0.3, y: 0.2 }
+    near(textBox(scrolls, 2, 0.2, 2), { x: 0.5, y: 0.7 })
+    near(textBox({ ...scrolls, turn: 90 }, 1, 0.2, 2), { x: 0.8, y: 0.5 })
+    near(allowedStep(scrolls, 2, { x: 0.3, y: 0.2 }), { x: 0, y: 0.2 })
+    near(allowedStep(text, 2, { x: 0.3, y: 0.2 }), { x: 0.3, y: 0.2 })
+    for (const turn of [20, 90, -130]) {
+      const step = allowedStep({ ...scrolls, turn }, 2, { x: 0.3, y: 0.2 })
+      expect(step.x * 2 * direction(turn)[0] + step.y * direction(turn)[1], `${turn}`).toBeCloseTo(0)
+    }
+  })
+  it('a side is where text goes, at the height it was moved to', () => {
+    expect(withSide({ ...text, x: 0.2, y: 0.3 }, 'right')).toEqual({ ...text, side: 'right', y: 0.3 })
+    expect(withSide({ ...text, x: 0.2, y: 0.3, turn: -90, side: 'left' }, 'middle')).toEqual({ ...text, x: 0.2, turn: -90 })
   })
   it('a turned effect has room for the whole mask', () => {
     expect(turnedRoom(0, 1.6)).toEqual([1.6, 1])
@@ -112,7 +150,6 @@ describe('turned pictures', () => {
     }
   })
   it('straight leaves nothing behind in the project', () => {
-    const text = { kind: 'text' as const, text: '', font: '', color: '', size: 1, scroll: 'off' as const, speed: 1 }
     expect(turnOf(withTurn(text, 12))).toBe(12)
     expect(JSON.stringify(withTurn(withTurn(text, 12), 0))).toBe(JSON.stringify(text))
     const effect = { kind: 'effect' as const, effect: 'fire' as const, color: '', speed: 1, intensity: 1, size: 1 }

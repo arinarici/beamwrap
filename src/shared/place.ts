@@ -1,8 +1,8 @@
 import { isPicture } from './content'
-import type { Content, Fit, Place } from './content'
+import type { Content, Fit, Place, Side, TextContent } from './content'
 import type { Pt } from './geometry'
 
-/** Where a picture sits in its mask. The mask runs from 0 to 1 on both axes; x and y are the centre. */
+/** Where a picture or text sits in its mask. The mask runs from 0 to 1 on both axes; x and y are the centre. */
 export interface Box {
   x: number
   y: number
@@ -43,10 +43,59 @@ export function pictureBox(fit: Fit, place: Place | undefined, maskAspect: numbe
   return { x: 0.5 + x, y: 0.5 + y, w: (h * pictureAspect) / maskAspect, h, turn, aspect: maskAspect }
 }
 
-/** The room text has: as long as the mask is in the direction the text runs. */
-export function textBox(turn: number, aspect: number): Box {
+/** The room text has, in heights of the mask: as long as the mask is in the direction the text runs, and as high across it. */
+export function textRoom(turn: number, aspect: number): [number, number] {
   const [c, s] = spread(turn)
-  return { x: 0.5, y: 0.5, w: Math.min(aspect / c, 1 / s) / aspect, h: Math.min(aspect / s, 1 / c), turn, aspect }
+  return [Math.min(aspect / c, 1 / s), Math.min(aspect / s, 1 / c)]
+}
+
+/** The share of its room that text may fill from end to end. */
+export const TEXT_FILL = 0.94
+
+/** Splits a step on the mask into how far it goes along the text and across it, in heights of the mask. */
+function alongText(turn: number, aspect: number, by: Pt): [number, number] {
+  const [c, s] = direction(turn)
+  return [by.x * aspect * c + by.y * s, by.y * c - by.x * aspect * s]
+}
+
+function fromText(turn: number, aspect: number, along: number, across: number): Pt {
+  const [c, s] = direction(turn)
+  return { x: (along * c - across * s) / aspect, y: along * s + across * c }
+}
+
+/** Where a block of text sits that is `width` by `height`, in heights of the mask. */
+export function textBox(text: TextContent, width: number, height: number, aspect: number): Box {
+  const { x = 0, y = 0, turn = 0, side } = text
+  const [moved, across] = alongText(turn, aspect, { x, y })
+  const toSide = (textRoom(turn, aspect)[0] * TEXT_FILL - width) / 2
+  // Scrolling text runs through the whole mask, so it only moves across.
+  const along = text.scroll !== 'off' ? 0 : moved + (side === 'left' ? -toSide : side === 'right' ? toSide : 0)
+  const at = fromText(turn, aspect, along, across)
+  return { x: 0.5 + at.x, y: 0.5 + at.y, w: width / aspect, h: height, turn, aspect }
+}
+
+/** Null for what always fills its mask. */
+export function placeOf(c: Content): Place | null {
+  if (c.kind === 'text') return { x: c.x ?? 0, y: c.y ?? 0, zoom: 1, turn: c.turn }
+  return isPicture(c) ? (c.place ?? CENTRED) : null
+}
+
+export function withPlace(c: Content, place: Place): Content {
+  if (c.kind === 'text') return { ...c, x: place.x || undefined, y: place.y || undefined, turn: place.turn || undefined }
+  return isPicture(c) ? { ...c, place } : c
+}
+
+/** What is left of a step on the mask for this content. */
+export function allowedStep(c: Content, aspect: number, by: Pt): Pt {
+  if (c.kind !== 'text' || c.scroll === 'off') return by
+  const { turn = 0 } = c
+  return fromText(turn, aspect, 0, alongText(turn, aspect, by)[1])
+}
+
+/** Sends text to a side of its mask, at the height it was moved to. */
+export function withSide(c: TextContent, side: Side): TextContent {
+  const runsUp = Math.abs(direction(c.turn ?? 0)[1]) > Math.SQRT1_2
+  return { ...c, side: side === 'middle' ? undefined : side, [runsUp ? 'y' : 'x']: undefined }
 }
 
 export function inBox(b: Box, p: Pt): boolean {
@@ -69,7 +118,7 @@ export const boxCorners = (b: Box): Pt[] => [[-1, -1], [1, -1], [1, 1], [-1, 1]]
 
 const SNAP = 0.015
 
-/** Pulls the picture's edges and centre onto the edges and middle of the mask. */
+/** Pulls the edges and centre of what is moved onto the edges and middle of the mask. */
 function snapped(centre: number, size: number): number {
   let best = centre
   let distance = SNAP
@@ -85,10 +134,12 @@ export function movedPlace(start: Place, box: Box, by: Pt): Place {
   const [c, s] = spread(box.turn)
   const width = box.w * c + (box.h * s) / box.aspect
   const height = box.w * box.aspect * s + box.h * c
+  // Rounded, so that what is put back in the middle is exactly there. Adding 0 turns -0 into 0.
+  const tidy = (v: number): number => clamp(Math.round(v * 1e6) / 1e6, -3, 3) + 0
   return {
     ...start,
-    x: clamp(snapped(box.x + by.x, width) - 0.5, -3, 3),
-    y: clamp(snapped(box.y + by.y, height) - 0.5, -3, 3)
+    x: tidy(start.x + snapped(box.x + by.x, width) - box.x),
+    y: tidy(start.y + snapped(box.y + by.y, height) - box.y)
   }
 }
 

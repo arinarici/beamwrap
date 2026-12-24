@@ -112,15 +112,23 @@ await new Session().run(async (s) => {
   await page.keyboard.press('Space')
   await page.locator('input[type=color]').fill('#00ff00')
 
-  // The width of the text, and how far its middle is from the middle of the mask, as shares of the mask's width.
+  // The size of the text, and how far its middle is from the middle of the mask, as shares of the mask.
   const extent = () =>
-    projector.locator('canvas').evaluate((c, [left, , right]) => {
+    projector.locator('canvas').evaluate((c, [left, top, right, bottom]) => {
       const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
       ctx.drawImage(c, 0, 0)
       const d = ctx.getImageData(0, 0, c.width, c.height).data
-      let from = c.width, to = 0
-      for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 128) (from = Math.min(from, (i / 4) % c.width)), (to = Math.max(to, (i / 4) % c.width))
-      return { width: (to - from) / (right - left), off: ((from + to) / 2 - (left + right) / 2) / (right - left) }
+      let from = c.width, to = 0, high = c.height, low = 0
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i + 1] > 128) {
+          const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width)
+          ;(from = Math.min(from, x)), (to = Math.max(to, x)), (high = Math.min(high, y)), (low = Math.max(low, y))
+        }
+      const width = right - left, height = bottom - top
+      return {
+        width: (to - from) / width, off: ((from + to) / 2 - (left + right) / 2) / width, down: ((high + low) / 2 - (top + bottom) / 2) / height,
+        height: (low - high) / height, start: (from - left) / width
+      }
     }, whole)
   const measured = async () => {
     await projector.waitForTimeout(250)
@@ -169,11 +177,80 @@ await new Session().run(async (s) => {
   assert.deepEqual([font, face, kept, 'spacing' in rest], ['Futura', 'Futura-CondensedMedium', 'right', false])
   s.ok(`text can use any of the ${count} fonts on this Mac, in all their styles, with room between the letters and on either side`)
 
+  // Moving it by hand.
+  await side.getByRole('button', { name: 'Middle' }).click()
+  const still = await measured()
+  const outline = page.locator('.picture-outline')
+  const [preview, pixels] = [await page.locator('.picture-overlay').boundingBox(), await projector.locator('canvas').evaluate((c) => [c.width, c.height])]
+  const mask = { width: ((whole[2] - whole[0]) / pixels[0]) * preview.width, height: ((whole[3] - whole[1]) / pixels[1]) * preview.height }
+  const top = preview.y + (whole[1] / pixels[1]) * preview.height
+  /** The outline without the width of its line, in pixels of the page. */
+  const outlined = () =>
+    outline.evaluate((el) => {
+      const { left, top } = el.ownerSVGElement.getBoundingClientRect(), b = el.getBBox()
+      return { left: left + b.x, top: top + b.y, width: b.width, height: b.height }
+    })
+  const hugs = (await outlined()).width / mask.width
+  assert.ok(Math.abs(hugs - still.width) < 0.03, `the outline is ${hugs} wide, the text ${still.width}`)
+  const dragText = async (x, y) => {
+    const from = await center(outline)
+    await s.drag(from, [from[0] + x, from[1] + y])
+    return measured()
+  }
+  const moved = await dragText(mask.width * 0.2, mask.height * 0.25)
+  assert.ok(Math.abs(moved.off - still.off - 0.2) < 0.01 && Math.abs(moved.down - still.down - 0.25) < 0.01, JSON.stringify({ still, moved }))
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.waitForTimeout(100)
+  const nudged = (await items())[1].content
+  assert.ok(Math.abs(nudged.x - 0.19) < 0.005 && Math.abs(nudged.y - 0.25) < 0.005, JSON.stringify(nudged))
+  await s.menu('Undo')
+  await s.menu('Undo')
+  await page.waitForTimeout(100)
+  assert.ok(!('x' in (await items())[1].content), 'a drag is one undo step')
+  await dragText(mask.width * 0.2, -mask.height / 2 + (await outlined()).height / 2 + 3)
+  const atTop = await outlined()
+  assert.ok(Math.abs(atTop.top - top) < 1, `the text is ${atTop.top - top} px from the edge of the mask instead of on it`)
+  // The rows of pixels with text in them, all there, with the accents on the letters.
+  assert.ok(Math.abs((await measured()).height - still.height) < 0.005, 'the edge of the mask cuts into the letters')
+  await page.screenshot({ path: `${shots}/19-text.png` })
+  await side.getByRole('button', { name: 'Left' }).click()
+  const corner = await measured()
+  assert.ok(Math.abs(corner.off - onLeft.off) < 0.01 && corner.down < -0.35, JSON.stringify({ corner, onLeft }))
+  await page.getByRole('button', { name: 'Put it back in the middle' }).click()
+  const back = await measured()
+  assert.ok(Math.abs(back.off - still.off) < 0.005 && Math.abs(back.down - still.down) < 0.005, JSON.stringify({ still, back }))
+  // What does not fit the mask comes into view when it is moved.
+  await page.getByRole('textbox', { name: 'Text' }).fill('WWWWWWWWWWWWWWWWWWWW')
+  await size.fill('90')
+  const wide = await dragText(mask.width * 0.3, 0)
+  assert.ok(wide.start < 0.05, `letters are missing from ${wide.start} of the mask`)
+  // All of it is there, up to the last letter.
+  await side.getByRole('button', { name: 'Right' }).click()
+  const end = await measured()
+  assert.ok(Math.abs(end.off + end.width / 2 - 0.47) < 0.02 && end.start < 0.02, `the end of the text is missing: ${JSON.stringify(end)}`)
+  await page.getByRole('textbox', { name: 'Text' }).fill('MERHABA ĞÜŞİÖÇ ')
+  await size.fill('8')
+  // Turned by hand it stays where it is, on a side of the mask too.
+  const middle = await center(outline)
+  const turnHandle = page.locator('[data-turn]')
+  const [hx, hy] = await center(turnHandle)
+  await s.drag([hx, hy], [middle[0] - (hy - middle[1]), middle[1]])
+  const now = await center(outline)
+  assert.ok(Math.hypot(now[0] - middle[0], now[1] - middle[1]) < 1.5, `turning moved the text from ${middle} to ${now}`)
+  assert.equal((await items())[1].content.turn, 90)
+  await page.getByRole('button', { name: 'Put it back in the middle' }).click()
+  await page.getByRole('button', { name: 'Make it straight' }).click()
+  s.ok('text can be moved by hand and with the arrow keys, and snaps to the mask')
+
   await size.fill('35')
   await page.getByRole('group', { name: 'Scroll' }).getByRole('button', { name: 'Left' }).click()
   await shows(GREEN, 'text', 0.01)
   assert.match((await items())[1].content.text, /ĞÜŞİÖÇ $/)
   const flat = await colorProportions(projector, GREEN)
+  const lifted = await dragText(60, -mask.height * 0.2)
+  assert.ok(Math.abs(lifted.down + 0.2) < 0.05, JSON.stringify(lifted))
+  assert.ok(!('x' in (await items())[1].content), 'scrolling text moved along its own line')
+  await page.getByRole('button', { name: 'Put it back in the middle' }).click()
   await page.getByRole('slider', { name: 'Turn' }).fill('90')
   await page.waitForTimeout(300)
   const upright = await colorProportions(projector, GREEN)

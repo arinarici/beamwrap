@@ -1,9 +1,9 @@
 import { isSurfaceEffect, reliefOf, turnOf } from '../../../shared/content'
-import type { Content, EffectId } from '../../../shared/content'
+import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
 import type { DistanceField } from '../../../shared/mask'
-import { direction, pictureBox, textBox, turnedRoom } from '../../../shared/place'
+import { direction, pictureBox, textBox, textRoom, turnedRoom } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { SINK, sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
@@ -12,7 +12,8 @@ import type { Param, ParamValue, Shader, ShaderError } from '../../../shared/sha
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
-import { VideoPool, drawText } from './media'
+import { VideoPool, drawText, layoutText } from './media'
+import type { TextLayout } from './media'
 
 /** Shows an item inside a mask. */
 export interface ContentDraw {
@@ -263,6 +264,11 @@ interface Picture {
   aspect: number
 }
 
+interface Text {
+  texture: WebGLTexture
+  layout: TextLayout
+}
+
 export class SceneRenderer {
   private gl: WebGL2RenderingContext
   private programs = new Map<string, Program>()
@@ -274,7 +280,7 @@ export class SceneRenderer {
   private reliefs = new Map<string, { source: Relief; texture: WebGLTexture }>()
   private sample: { source: Relief; texture: WebGLTexture } | null = null
   private images = new Map<string, Picture & { source: ImageBitmap }>()
-  private texts = new Map<string, Picture>()
+  private texts = new Map<string, Text>()
   private videos = new Map<string, Picture & { shown: number }>()
   /** Effect time adds up frame by frame, so moving the Speed slider never makes it jump. */
   private clocks = new Map<string, { value: number; last: number }>()
@@ -641,16 +647,20 @@ export class SceneRenderer {
       gl.uniform3f(program.at('uColor'), ...parseColor(content.color))
     } else {
       const strip = content.kind === 'text' && content.scroll !== 'off'
-      const room = textBox(turnOf(content), aspect)
-      const picture = this.picture(item.itemId, content, room, item.local, usedTexts)
+      let picture: Picture | null
+      let box: Box | null = null
+      if (content.kind === 'text') ({ picture, box } = this.text(content, aspect, usedTexts))
+      else {
+        picture = this.picture(item.itemId, content, item.local)
+        if (picture) box = pictureBox(content.fit, content.place, aspect, picture.aspect)
+      }
       program = this.use(picture ? (strip ? 'strip' : 'picture') : 'solid')
       // Black until the picture is there.
       gl.uniform3f(program.at('uColor'), 0, 0, 0)
-      if (picture) {
+      if (picture && box) {
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_2D, picture.texture)
         gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
-        const box = content.kind === 'text' ? room : pictureBox(content.fit, content.place, aspect, picture.aspect)
         gl.uniform4f(program.at('uBox'), box.x, box.y, box.w, box.h)
         gl.uniform2f(program.at('uTurn'), ...direction(box.turn))
         if (strip) {
@@ -712,28 +722,29 @@ export class SceneRenderer {
     return c.value
   }
 
-  private picture(
-    itemId: string, content: Exclude<Content, { kind: 'color' | 'effect' | 'shader' }>, room: Box, local: number, usedTexts: Set<string>
-  ): Picture | null {
+  /** Text that only moves or turns is not drawn again. */
+  private text(content: TextContent, aspect: number, usedTexts: Set<string>): { picture: Picture; box: Box } {
+    const { gl } = this
+    const { speed: _speed, turn = 0, x: _x, y: _y, ...look } = content
+    const key = JSON.stringify([look, ...textRoom(turn, aspect).map((v) => Math.round(v * 100))])
+    usedTexts.add(key)
+    let text = this.texts.get(key)
+    if (!text) {
+      const layout = layoutText(content, aspect)
+      const texture = this.texture(gl.REPEAT)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      this.upload(drawText(content, layout), true)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      text = { texture, layout }
+      this.texts.set(key, text)
+    }
+    const { layout: { canvas, width, height }, texture } = text
+    return { picture: { texture, aspect: canvas.width / canvas.height }, box: textBox(content, width, height, aspect) }
+  }
+
+  private picture(itemId: string, content: PictureContent, local: number): Picture | null {
     const { gl } = this
     if (content.kind === 'image') return this.images.get(content.imageId) ?? null
-    if (content.kind === 'text') {
-      const { speed: _speed, turn: _turn, ...look } = content
-      const aspect = (room.w * room.aspect) / room.h
-      const key = JSON.stringify([look, Math.round(aspect * 100), Math.round(room.h * 100)])
-      usedTexts.add(key)
-      let text = this.texts.get(key)
-      if (!text) {
-        const canvas = drawText(content, aspect, room.h)
-        const texture = this.texture(gl.REPEAT)
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-        this.upload(canvas, true)
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-        text = { texture, aspect: canvas.width / canvas.height }
-        this.texts.set(key, text)
-      }
-      return text
-    }
     const frame = this.pool.frame(itemId, local)
     let video = this.videos.get(itemId)
     if (!frame) return video ?? null

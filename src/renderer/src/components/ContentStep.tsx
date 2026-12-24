@@ -5,14 +5,14 @@ import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
 import { sourceOf } from '../../../shared/shader'
 import type { ParamValue } from '../../../shared/shader'
-import { CENTRED, MAX_ZOOM, MIN_ZOOM } from '../../../shared/place'
+import { CENTRED, MAX_ZOOM, MIN_ZOOM, placeOf, withSide } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
 import { keepShader, paramLabel } from '../lib/shaders'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
-  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placePicture, playAll, putShader,
+  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placeItem, playAll, putShader,
   set, splitMask, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
@@ -239,6 +239,15 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
       )}
     </>
   )
+  const place = placeOf(c)
+  const recentre = place && (place.x !== 0 || place.y !== 0) && (
+    <button
+      className="wide"
+      onClick={() => (c.kind === 'text' ? edit(null, { side: undefined, x: undefined, y: undefined }) : placeItem(item.id, null, { ...place, x: 0, y: 0 }))}
+    >
+      {t.content.recentre}
+    </button>
+  )
   if (c.kind === 'color') return <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
   if (c.kind === 'effect')
     return (
@@ -330,11 +339,12 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
             options={['left', 'middle', 'right']}
             names={t.content.sides}
             value={c.side ?? 'middle'}
-            onChange={(side) => edit(null, { side: side === 'middle' ? undefined : side })}
+            onChange={(side) => edit(null, withSide(c, side))}
           />
         )}
         {turning}
-        <p className="muted">{t.content.turnHint}</p>
+        <p className="muted">{t.content.textHint}</p>
+        {recentre}
       </>
     )
   return (
@@ -357,15 +367,11 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         min={MIN_ZOOM * 100}
         max={MAX_ZOOM * 100}
         unit="%"
-        onChange={(v) => placePicture(item.id, 'zoom', { ...(c.place ?? CENTRED), zoom: v / 100 })}
+        onChange={(v) => placeItem(item.id, 'zoom', { ...(c.place ?? CENTRED), zoom: v / 100 })}
       />
       {turning}
       <p className="muted">{t.content.placeHint}</p>
-      {c.place && (c.place.x !== 0 || c.place.y !== 0) && (
-        <button className="wide" onClick={() => placePicture(item.id, null, { ...c.place!, x: 0, y: 0 })}>
-          {t.content.recentre}
-        </button>
-      )}
+      {recentre}
     </>
   )
 }

@@ -11,7 +11,7 @@ import type { History } from '../../shared/history'
 import { ADD, ERASE, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
-import { CENTRED, withTurn } from '../../shared/place'
+import { CENTRED, allowedStep, placeOf, withPlace, withTurn } from '../../shared/place'
 import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
@@ -931,9 +931,10 @@ export function raiseRow(ownerId: string, layer: number): void {
   change(null, editItems(ownerId, (items) => raiseLayer(items, layer)))
 }
 
-export function placePicture(id: string, key: string | null, place: Place): void {
+/** For pictures and text. */
+export function placeItem(id: string, key: string | null, place: Place): void {
   const content = findItem(id)?.content
-  if (content && isPicture(content)) patchItem(id, key, { content: { ...content, place } })
+  if (content) patchItem(id, key, { content: withPlace(content, place) })
 }
 
 export function turnItem(id: string, key: string | null, turn: number): void {
@@ -941,13 +942,14 @@ export function turnItem(id: string, key: string | null, turn: number): void {
   if (content) patchItem(id, key, { content: withTurn(content, turn) })
 }
 
-/** Moves the picture being edited by about `dx`, `dy` screen pixels. */
-export function nudgePicture(dx: number, dy: number): boolean {
+/** Moves the picture or text being edited by about `dx`, `dy` screen pixels. */
+export function nudgeItem(dx: number, dy: number): boolean {
   const { itemId } = get()
   const content = findItem(itemId)?.content
-  if (!itemId || !content || !isPicture(content)) return false
-  const from = content.place ?? CENTRED
-  placePicture(itemId, 'nudge', { ...from, x: from.x + dx / 1000, y: from.y + dy / 1000 })
+  const from = content && placeOf(content)
+  if (!itemId || !from) return false
+  const by = allowedStep(content, 1, { x: dx / 1000, y: dy / 1000 })
+  placeItem(itemId, 'nudge', { ...from, x: from.x + by.x, y: from.y + by.y })
   return true
 }
 

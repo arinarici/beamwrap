@@ -62,7 +62,7 @@ await new Session().run(async (s) => {
   s.ok('changing the mask reads the shape again')
 
   const saved = await s.save()
-  assert.equal(saved.version, 9)
+  assert.equal(saved.version, 10)
   assert.deepEqual(s.problems, [])
   await s.app.close()
   page = await s.launch(OFFLINE)
@@ -84,7 +84,7 @@ await new Session().run(async (s) => {
   await page.locator('header strong', { hasText: 'Old' }).waitFor()
   s.project = oldPath
   const reopened = await s.save()
-  assert.equal(reopened.version, 9)
+  assert.equal(reopened.version, 10)
   assert.deepEqual(reopened.masks[0].items, old.masks[0].items)
   assert.deepEqual(s.problems, [])
   s.ok('a project from the previous version opens')

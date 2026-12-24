@@ -60,8 +60,13 @@ export type Content =
       spacing?: number
       /** Unset is the middle. Scrolling text has no side. */
       side?: Side
+      /** How far it was moved, in shares of the mask. Unset is not at all. */
+      x?: number
+      y?: number
       turn?: number
     }
+
+export type TextContent = Extract<Content, { kind: 'text' }>
 
 export type Transition = 'cut' | 'fade' | 'wipe'
 
@@ -229,7 +234,8 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
     return (
       isText(c.text) && isText(c.font) && isColor(c.color) && [c.size, c.speed].every(isPercent) &&
       ['off', 'left', 'right'].includes(c.scroll) && (c.face === undefined || isText(c.face)) &&
-      Math.abs(c.spacing ?? 0) <= 100 && ['left', 'middle', 'right'].includes(c.side ?? 'middle')
+      Math.abs(c.spacing ?? 0) <= 100 && ['left', 'middle', 'right'].includes(c.side ?? 'middle') &&
+      [c.x ?? 0, c.y ?? 0].every(Number.isFinite)
     )
   return false
 }

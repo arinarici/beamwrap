@@ -16,7 +16,7 @@ import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectReliefs } from './lib/reliefs'
 import { loadShaders } from './lib/shaders'
 import { connectOutput } from './lib/sync'
-import { currentOwner, goTo, loadDoc, nudge, nudgePicture, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
+import { currentOwner, goTo, loadDoc, nudge, nudgeItem, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
 import { t } from './strings'
 
@@ -101,7 +101,7 @@ function handleKey(key: string, shift: boolean): boolean {
   else if (step === 'content' && (key === 'Delete' || key === 'Backspace')) {
     if (!itemId) return false
     removeItem(itemId)
-  } else if (step === 'content' && mode === 'show') return !!arrow && nudgePicture(arrow[0] * by, arrow[1] * by)
+  } else if (step === 'content' && mode === 'show') return !!arrow && nudgeItem(arrow[0] * by, arrow[1] * by)
   else if (arrow) nudge(arrow[0] * by, arrow[1] * by)
   else if (/^[1-4]$/.test(key)) set({ selected: `c${Number(key) - 1}` })
   else return false

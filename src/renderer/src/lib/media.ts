@@ -1,6 +1,5 @@
-import type { Content, Item } from '../../../shared/content'
-
-type TextContent = Extract<Content, { kind: 'text' }>
+import type { Item, TextContent } from '../../../shared/content'
+import { TEXT_FILL, textRoom } from '../../../shared/place'
 
 /** Address of a video on this Mac, served by the app itself. */
 export const videoUrl = (path: string): string => `media://local/?path=${encodeURIComponent(path)}`
@@ -20,52 +19,90 @@ function wrap(ctx: OffscreenCanvasRenderingContext2D, text: string, width: numbe
   })
 }
 
-/**
- * Draws text for a room `tall` times as high as the mask and `aspect` times as
- * wide as it is high itself. Scrolling text becomes one long strip that repeats
- * without a seam.
- */
-export function drawText(content: TextContent, aspect: number, tall: number): OffscreenCanvas {
-  const scrolls = content.scroll !== 'off'
-  let height = Math.round(Math.min(1080 * tall, 2560 / aspect, 2560))
-  const canvas = new OffscreenCanvas(1, 1)
-  const ctx = canvas.getContext('2d')!
-  const share = (0.05 + (content.size / 100) * 0.9) / tall
+export interface TextLayout {
+  lines: string[]
+  /** From the start of the longest line to its end, in pixels. */
+  length: number
+  /** The picture to draw it in, in pixels. No letter reaches out of it, with accents and swashes too. */
+  canvas: { width: number; height: number }
+  /** Pixels in one height of the mask. */
+  scale: number
+  /** What it takes up, in heights of the mask. Scrolling text is as long as its room. */
+  width: number
+  height: number
+}
+
+interface FontSize {
+  /** From one line to the next. */
+  step: number
+  /** How high capitals are. They stand in the middle of their line. */
+  capital: number
+  /** The room after the last letter, which is not part of the text. */
+  extra: number
+}
+
+function setFont(ctx: OffscreenCanvasRenderingContext2D, text: TextContent, scale: number): FontSize {
   // On a Mac without this style the font itself takes over, and without the font a plain one.
-  const [weight, face] = content.face === undefined ? [700, ''] : [400, `"${content.face}", `]
-  /** Gives back how much wider the letters' spacing makes the text at its end. */
-  const setFont = (): number => {
-    const size = Math.round(height * share)
-    const spacing = (size * (content.spacing ?? 0)) / 100
-    ctx.font = `${weight} ${size}px ${face}"${content.font}", "Helvetica Neue", sans-serif`
-    ctx.letterSpacing = `${spacing}px`
-    return spacing
+  const [weight, face] = text.face === undefined ? [700, ''] : [400, `"${text.face}", `]
+  const size = Math.max(Math.round(scale * (0.05 + (text.size / 100) * 0.9)), 1)
+  const extra = (size * (text.spacing ?? 0)) / 100
+  ctx.font = `${weight} ${size}px ${face}"${text.font}", "Helvetica Neue", sans-serif`
+  ctx.letterSpacing = `${extra}px`
+  return { step: size * 1.15, capital: ctx.measureText('H').actualBoundingBoxAscent, extra }
+}
+
+const MAX_SIDE = 8192
+const MAX_PIXELS = 16e6
+let ruler: OffscreenCanvasRenderingContext2D | undefined
+
+/** Breaks text into lines and measures it, for a mask `aspect` times as wide as it is high. */
+export function layoutText(text: TextContent, aspect: number): TextLayout {
+  ruler ??= new OffscreenCanvas(1, 1).getContext('2d')!
+  const ctx = ruler
+  const scrolls = text.scroll !== 'off'
+  const { side } = text
+  const [long, tall] = textRoom(text.turn ?? 0, aspect)
+  const measure = (scale: number): TextLayout => {
+    const { step, capital, extra } = setFont(ctx, text, scale)
+    // Spaces at the end of a line would push it off its place.
+    const lines = scrolls
+      ? [text.text.replaceAll('\n', '   ')]
+      : wrap(ctx, text.text, scale * long * TEXT_FILL).map((line) => line.trimEnd())
+    const sizes = lines.map((line) => ctx.measureText(line))
+    const length = Math.max(...sizes.map((m) => m.width - extra), step / 2)
+    // How far the letters reach from the middle of the text, to the sides and up and down.
+    const across = sizes.map((m) => {
+      const line = m.width - extra
+      const start = side === 'left' ? -length / 2 : side === 'right' ? length / 2 - line : -line / 2
+      return Math.max(m.actualBoundingBoxLeft - start, m.actualBoundingBoxRight + start)
+    })
+    const upright = sizes.map((m, i) => {
+      const base = capital / 2 + (i - (lines.length - 1) / 2) * step
+      return Math.max(m.actualBoundingBoxAscent - base, m.actualBoundingBoxDescent + base)
+    })
+    // Scrolling text is one long strip that repeats without a seam.
+    const wide = scrolls ? Math.max(length + scale * tall * 0.8, scale * long) : 2 * Math.max(...across, length / 2) + 4
+    const canvas = { width: Math.ceil(wide), height: Math.ceil(2 * Math.max(...upright, (lines.length * step) / 2)) + 4 }
+    return { lines, length, canvas, scale, width: scrolls ? long : canvas.width / scale, height: canvas.height / scale }
   }
-  const single = content.text.replaceAll('\n', '   ')
-  setFont()
-  let width = Math.round(height * aspect)
-  if (scrolls) {
-    const strip = (): number => Math.max(ctx.measureText(single).width + height * 0.8, height * aspect)
-    if (strip() > 8192) {
-      height = Math.floor((height * 8192) / strip())
-      setFont()
-    }
-    width = Math.min(Math.ceil(strip()), 8192)
-  }
-  canvas.width = Math.max(width, 2)
-  canvas.height = Math.max(height, 2)
-  // Resizing resets the context.
-  const extra = setFont()
-  const { side = 'middle' } = scrolls ? {} : content
-  ctx.fillStyle = content.color
+  const scale = Math.min(1080, 2560 / long, 2560 / tall)
+  const sharp = measure(scale)
+  const { width, height } = sharp.canvas
+  // Text too big for one picture gets a coarser one.
+  const fits = Math.min(1, MAX_SIDE / width, MAX_SIDE / height, Math.sqrt(MAX_PIXELS / (width * height)))
+  return fits < 1 ? measure(scale * fits * 0.98) : sharp
+}
+
+export function drawText(text: TextContent, { lines, length, canvas: { width, height }, scale }: TextLayout): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(width, height)
+  const ctx = canvas.getContext('2d')!
+  const { step, capital, extra } = setFont(ctx, text, scale)
+  const { side = 'middle' } = text.scroll !== 'off' ? {} : text
+  ctx.fillStyle = text.color
   ctx.textAlign = side === 'middle' ? 'center' : side
-  ctx.textBaseline = 'middle'
-  // Spaces at the end of a line would push it off its place.
-  const lines = scrolls ? [single] : wrap(ctx, content.text, width * 0.94).map((line) => line.trimEnd())
-  const lineHeight = height * share * 1.15
-  // The last letter has room after it as well, which is not part of the text.
-  const x = side === 'left' ? width * 0.03 : side === 'right' ? width * 0.97 + extra : (width + extra) / 2
-  lines.forEach((line, i) => ctx.fillText(line, x, height / 2 + (i - (lines.length - 1) / 2) * lineHeight))
+  const x = width / 2 + (side === 'left' ? -length / 2 : side === 'right' ? length / 2 + extra : extra / 2)
+  const base = (height + capital) / 2
+  lines.forEach((line, i) => ctx.fillText(line, x, base + (i - (lines.length - 1) / 2) * step))
   return canvas
 }
 

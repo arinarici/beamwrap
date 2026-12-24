@@ -1,5 +1,5 @@
 import { surfaceOf } from '../../../shared/align'
-import { isPicture, rowsOf, showingAt, turnOf } from '../../../shared/content'
+import { isPicture, rowsOf, showingAt } from '../../../shared/content'
 import type { Item, Picture } from '../../../shared/content'
 import { apply, adjugate, quadAspect, unitToQuad } from '../../../shared/geometry'
 import type { Pt } from '../../../shared/geometry'
@@ -9,7 +9,7 @@ import { boxCorners, inBox, pictureBox, textBox } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { warper } from '../../../shared/surface'
 import type { Scene, SceneMask } from '../../../shared/types'
-import { videoAspect } from './media'
+import { layoutText, videoAspect } from './media'
 import type { Doc } from './project'
 
 /** Undefined until a video has been looked at. */
@@ -42,9 +42,11 @@ export function maskSpace(scene: Scene, mask: SceneMask): MaskSpace | null {
 }
 
 /** Null for what always fills its mask, such as an effect. */
-export function itemBox(item: Item, space: MaskSpace, images: Doc['images']): Box | null {
-  const { content } = item
-  if (content.kind === 'text') return textBox(turnOf(content), space.aspect)
+export function itemBox({ content }: Pick<Item, 'content'>, space: MaskSpace, images: Doc['images']): Box | null {
+  if (content.kind === 'text') {
+    const { width, height } = layoutText(content, space.aspect)
+    return textBox(content, width, height, space.aspect)
+  }
   const aspect = isPicture(content) && pictureAspect(content, images)
   return aspect ? pictureBox(content.fit, content.place, space.aspect, aspect) : null
 }
@@ -61,7 +63,7 @@ export function boxOutline(box: Box, space: MaskSpace): Pt[] {
   })
 }
 
-/** What is showing at a point of the projector: the topmost picture there, or else the mask's bottom item. */
+/** What is showing at a point of the projector: the topmost picture or text there, or else the mask's bottom item. */
 export function pickAt(
   scene: Scene, fields: Map<string, DistanceField>, images: Doc['images'], p: Pt, now: number
 ): { maskId: string; itemId: string | null } | null {
@@ -74,7 +76,7 @@ export function pickAt(
     const showing = rowsOf(mask.items).map((row) => showingAt(row, now - scene.startedAt, scene.hold)!.item)
     const local = space.toMask(p)
     const picture = showing.toReversed().find((i) => {
-      const box = isPicture(i.content) && itemBox(i, space, images)
+      const box = itemBox(i, space, images)
       return box && inBox(box, local)
     })
     const below = showing.find((i) => !isPicture(i.content))
