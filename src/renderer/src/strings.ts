@@ -22,7 +22,7 @@ const en = {
     progress: (done: number, total: number): string => `${done} of ${total} MB`,
     failed: {
       segment: 'The smart selector could not be downloaded. Check your internet connection. Brush and Shape work without it.',
-      depth: 'The depth reader could not be downloaded. Check your internet connection. Only effects that follow the surface need it.'
+      depth: 'The depth reader could not be downloaded. Check your internet connection. Only content that follows the surface needs it.'
     },
     retry: 'Try again',
     waiting: 'Smart selection is ready when the download finishes. Brush and Shape work now.'
@@ -213,6 +213,7 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     size: 'Size',
     follow: 'Follow the surface',
     relief: 'Relief',
+    shade: 'Light and shadow',
     surfaceEffects: 'Made from the object\u2019s shape',
     reading: 'Reading the shape of this object…',
     waitingForDepth: 'This follows the shape of the object as soon as the depth reader is downloaded.',

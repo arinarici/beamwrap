@@ -92,8 +92,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    - *Follow the shape.* The app reads from the photo how near each spot of the object is and which way
      it faces. Six effects are made from that: contours, depth scan, liquid, chrome, moving light and
      rainbow. With the *Follow the surface* slider, the patterns of the other effects sink into hollows
-     and rise over bumps. The panel shows what was read. It works best on objects with some shape to
-     them, photographed large and evenly lit; on a flat wall there is little to follow.
+     and rise over bumps. Images and videos have the same slider, and *Light and shadow* to light them by
+     the object's shape. Both start at 0: they suit smoke, water and textures more than faces and logos.
+     The panel shows what was read. It works best on objects with some shape to them, photographed large
+     and evenly lit; on a flat wall there is little to follow.
    - While you edit an item, it stays on screen.
 6. **Space** switches between the show and the alignment guides at any time.
 
@@ -228,7 +230,7 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 - [x] Phase 1: automatic masking, perspective matching
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
-- [x] Depth and normal maps from the photo, with effects that follow them
+- [x] Depth and normal maps from the photo, with effects, images and videos that follow them
 - [x] Many masks at once: outlines from an SVG, groups, mixed effects
 - [x] Your own effects: paste shader code, for example from an AI, and get the same sliders
 - [ ] First-run walkthrough, Turkish interface

@@ -30,6 +30,15 @@ export interface Place {
   turn?: number
 }
 
+/** How a picture sits on its mask, and on the object below. */
+export interface Look {
+  fit: Fit
+  place?: Place
+  /** How far it bends to the object's shape, and how strongly that shape is lit, 0 to 100. Unset is not at all. */
+  relief?: number
+  shade?: number
+}
+
 /** Slider values run from 0 to 100, with 50 as the normal setting. */
 export type Content =
   | { kind: 'color'; color: string }
@@ -50,8 +59,8 @@ export type Content =
       values: Record<string, ParamValue>
       turn?: number
     }
-  | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
-  | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
+  | ({ kind: 'image'; imageId: string; name: string } & Look)
+  | ({ kind: 'video'; path: string; name: string } & Look)
   | {
       kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number
       /** Names one style of the font. Unset is its bold one. */
@@ -100,9 +109,15 @@ export function ownContent(shader: Shader): OwnEffect {
   }
 }
 
-export const reliefOf = (c: Effect): number => c.relief ?? (isSurfaceEffect(c.effect) ? 50 : 0)
+/** How strongly the object's shape shows, 0 to 100. */
+export function reliefOf(c: Content): number {
+  if (c.kind === 'color' || c.kind === 'text') return 0
+  return c.relief ?? (c.kind === 'effect' && isSurfaceEffect(c.effect) ? 50 : 0)
+}
+
+/** Whether the object's shape has to be known to draw this. */
 export const usesRelief = (c: Content): boolean =>
-  c.kind === 'shader' ? c.relief > 0 : c.kind === 'effect' && (isSurfaceEffect(c.effect) || reliefOf(c) > 0)
+  reliefOf(c) > 0 || (c.kind === 'effect' && isSurfaceEffect(c.effect)) || (isPicture(c) && !!c.shade)
 
 /** Always the same row of numbers from 0 to 1 for the same seed. */
 function chance(seed: number): () => number {
@@ -232,6 +247,7 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
     )
   if (isPicture(c)) {
     if (!['fill', 'fit'].includes(c.fit) || !isText(c.name) || (c.place && !isPlace(c.place))) return false
+    if (![reliefOf(c), c.shade ?? 0].every(isPercent)) return false
     return c.kind === 'image' ? has('image', c.imageId) : isText(c.path)
   }
   if (c.kind === 'text')

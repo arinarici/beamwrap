@@ -231,7 +231,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
   const c = item.content
   const edit = (key: string | null, patch: Partial<Content>): void =>
     patchItem(item.id, key, { content: { ...c, ...patch } as Content })
-  const slider = (key: 'speed' | 'intensity' | 'size' | 'relief', value: number, label = t.content[key]): React.JSX.Element => (
+  const slider = (key: 'speed' | 'intensity' | 'size' | 'relief' | 'shade', value: number, label = t.content[key]): React.JSX.Element => (
     <Slider label={label} value={value} min={0} max={100} unit="" onChange={(v) => edit(key, { [key]: v })} />
   )
   const turn = turnOf(c)
@@ -397,6 +397,9 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
       {turning}
       <p className="muted">{t.content.placeHint}</p>
       {recentre}
+      {slider('relief', reliefOf(c), t.content.follow)}
+      {slider('shade', c.shade ?? 0)}
+      {usesRelief(c) && <ReliefView maskId={maskId} />}
     </>
   )
 }

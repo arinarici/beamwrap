@@ -1,4 +1,4 @@
-import type { Place } from '../../../shared/content'
+import type { Look, Place } from '../../../shared/content'
 import { isPicture } from '../../../shared/content'
 import { sideBySide } from '../../../shared/place'
 import type { ChosenVideo, LoadedPhoto } from '../../../shared/types'
@@ -16,10 +16,10 @@ interface Target {
   place?: Place
 }
 
-/** A replacement keeps the size and position of the old picture. */
-function look({ replace, place }: Target): { fit: 'fill' | 'fit'; place?: Place } {
+/** A replacement sits the way the old picture did. */
+function look({ replace, place }: Target): Look {
   const old = findItem(replace ?? null)?.content
-  if (old && isPicture(old)) return { fit: old.fit, place: old.place }
+  if (old && isPicture(old)) return { fit: old.fit, place: old.place, relief: old.relief, shade: old.shade }
   return place ? { fit: 'fit', place } : { fit: 'fill' }
 }
 

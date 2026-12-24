@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canTurn, isValidItem, moveItemTo, raiseLayer, rowsOf, showingAt } from '../src/shared/content'
+import { canTurn, isValidItem, moveItemTo, raiseLayer, rowsOf, showingAt, usesRelief } from '../src/shared/content'
 import type { Item, Transition } from '../src/shared/content'
 
 const item = (id: string, duration: number, transition: Transition = 'fade'): Item => ({
@@ -45,6 +45,18 @@ describe('sequence', () => {
     const fire = { kind: 'effect' as const, effect: 'fire' as const, color: '#ffffff', speed: 1, intensity: 1, size: 1 }
     expect(isValidItem({ ...list[0], content: { ...fire, turn: 90 } }, has)).toBe(true)
     expect(isValidItem({ ...list[0], content: { ...fire, turn: 181 } }, has)).toBe(false)
+  })
+  it('reads the shape of an object only for what shows it', () => {
+    const video = { kind: 'video' as const, path: 'a.mp4', name: 'a', fit: 'fill' as const }
+    const valid = (relief?: number, shade?: number): boolean =>
+      isValidItem({ ...list[0], content: { ...video, relief, shade } }, () => false)
+    expect([valid(), valid(0, 100), valid(70)]).toEqual([true, true, true])
+    expect([valid(101), valid(0, -1), valid('a' as never)]).toEqual([false, false, false])
+    expect([{}, { relief: 0, shade: 0 }, { relief: 1 }, { shade: 1 }].map((c) => usesRelief({ ...video, ...c }))).toEqual([false, false, true, true])
+    const effect = { kind: 'effect' as const, color: '#ffffff', speed: 1, intensity: 1, size: 1 }
+    expect(usesRelief({ ...effect, effect: 'fire' })).toBe(false)
+    expect(usesRelief({ ...effect, effect: 'fire', relief: 5 })).toBe(true)
+    expect(usesRelief({ ...effect, effect: 'chrome', relief: 0 })).toBe(true)
   })
   it('turns every effect except the ones that go along the edge', () => {
     const effect = { kind: 'effect' as const, effect: 'edge' as const, color: '#ffffff', speed: 1, intensity: 1, size: 1 }

@@ -1,4 +1,4 @@
-import { isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
+import { isPicture, isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
@@ -98,8 +98,8 @@ void main() {
 
 /**
  * `skip` saves work outside the mask. Pictures must not: it upsets their
- * mipmaps along the edge. `bends` lets an ordinary effect follow the surface:
- * its pattern sinks into hollows and rises over bumps. The effect comes last,
+ * mipmaps along the edge. `bends` lets what is drawn follow the surface: its
+ * pattern sinks into hollows and rises over bumps. The effect comes last,
  * because pasted code may have macros that would garble what follows.
  */
 const contentShader = (effect: string, skip: boolean, bends: boolean): string => `#version 300 es
@@ -111,7 +111,7 @@ uniform mat3 uFrame;
 uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
-uniform float uPictureAspect, uShift;
+uniform float uPictureAspect, uShift, uShade;
 uniform vec2 uTurn, uSpin, uRoom;
 uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross;
 
@@ -199,10 +199,16 @@ const wrapped = (body: string): string => `vec3 effect(vec2 uv, vec2 p, float t,
 const SOLID = 'return uColor;'
 
 const PICTURE = `
-  vec2 s = inPicture(uv);
-  vec4 c = texture(uPicture, s);
+  // Its edges stay where they are, so that it goes on covering the mask. What bends in from beyond them is mirrored.
+  vec3 q = uFrame * vec3(vUv, 1.0);
+  vec2 s = inPicture(q.xy / q.z);
+  vec4 c = texture(uPicture, abs(mod(inPicture(uv) + 1.0, 2.0) - 1.0));
   vec2 inside = clamp(1.0 + min(s, 1.0 - s) / max(fwidth(s), 1e-6), 0.0, 1.0);
   c *= inside.x * inside.y;
+  // Lit from the top left. What faces straight ahead keeps its brightness.
+  vec2 way = texture(uShape, (vUv - uShapeBox.xy) / uShapeBox.zw).xy;
+  float lit = max(dot(vec3(way, sqrt(max(1.0 - dot(way, way), 0.0))), vec3(-0.6, 0.75, 1.0)), 0.0);
+  c.rgb = min(c.rgb * mix(1.0, lit, uShade), c.a);
   cover = c.a;
   return c.rgb;`
 
@@ -374,7 +380,7 @@ export class SceneRenderer {
           : contentShader(
               wrapped(name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name]),
               name !== 'picture' && name !== 'strip',
-              name in EFFECT_SOURCE && !isSurfaceEffect(name as EffectId)
+              name === 'picture' || (name in EFFECT_SOURCE && !isSurfaceEffect(name as EffectId))
             )
       program = this.finish(this.build(source))
       this.programs.set(name, program)
@@ -678,7 +684,8 @@ export class SceneRenderer {
     const effect = content.kind === 'effect' || content.kind === 'shader' ? content : null
     gl.uniform1f(at('uTime'), effect ? this.clock(item.itemId, effect.speed / 50, now) : 0)
     gl.uniform1f(at('uIntensity'), effect ? effect.intensity / 50 : 1)
-    gl.uniform1f(at('uRelief'), effect ? (effect.kind === 'shader' ? effect.relief : reliefOf(effect)) / 50 : 0)
+    gl.uniform1f(at('uRelief'), reliefOf(content) / 50)
+    gl.uniform1f(at('uShade'), isPicture(content) ? (content.shade ?? 0) / 100 : 0)
     gl.uniform4f(at('uShapeBox'), ...(relief?.source.box ?? ([0, 0, 1, 1] as const)))
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, relief?.texture ?? this.flat)
