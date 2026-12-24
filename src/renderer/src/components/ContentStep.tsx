@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { COLORS, canTurn, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
+import { COLORS, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
 import { sourceOf } from '../../../shared/shader'
 import type { ParamValue } from '../../../shared/shader'
-import { CENTRED, MAX_ZOOM, MIN_ZOOM, placeOf, withSide } from '../../../shared/place'
+import { CENTRED, MAX_ZOOM, MIN_ZOOM, allowedStep, placeOf, withSide } from '../../../shared/place'
 import type { Mask } from '../lib/project'
 import { EFFECT_COLOR } from '../lib/effects'
 import { keepShader, paramLabel } from '../lib/shaders'
@@ -13,7 +13,7 @@ import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
   addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placeItem, playAll, putShader,
-  set, splitMask, turnItem, useStore
+  set, splitMask, toggleOutlines, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
@@ -39,6 +39,12 @@ export function ContentStep(): React.JSX.Element {
       <section className="stage-column">
         <div className="stage-title">
           <h2>{t.content.shows(owner.name)}</h2>
+          {mode === 'show' && (
+            <button className="title-button" aria-pressed={state.outlines} title={t.content.outlinesHint} onClick={toggleOutlines}>
+              <Icon name={state.outlines ? 'eye' : 'eyeOff'} />
+              {t.content.outlines}
+            </button>
+          )}
           {!isGroup(owner) && <SplitMenu mask={owner} />}
           {several && (
             <button className="title-button play" aria-pressed={!itemId && mode === 'show'} onClick={playAll}>
@@ -240,6 +246,24 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
     </>
   )
   const place = placeOf(c)
+  /** Up is more. Scrolling text has no place in the direction it runs. */
+  const position = (axis: 'x' | 'y'): React.ReactNode => {
+    const step = allowedStep(c, 1, axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 })
+    const sign = axis === 'x' ? 100 : -100
+    return (
+      place && Math.hypot(step.x, step.y) > 1e-6 && (
+        <Slider
+          label={axis === 'x' ? t.content.horizontal : t.content.vertical}
+          value={Math.round(place[axis] * sign * 10) / 10 + 0}
+          min={-100}
+          max={100}
+          step={0.5}
+          unit="%"
+          onChange={(v) => placeItem(item.id, axis, { ...place, [axis]: v / sign })}
+        />
+      )
+    )
+  }
   const recentre = place && (place.x !== 0 || place.y !== 0) && (
     <button
       className="wide"
@@ -326,14 +350,13 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         <Slider label={t.content.spacing} value={c.spacing ?? 0} min={-10} max={100} unit="%" onChange={(v) => edit('spacing', { spacing: v || undefined })} />
         <Choice<Scroll>
           label={t.content.scroll}
-          options={['off', 'left', 'right']}
+          options={['off', 'left', 'right', 'up', 'down']}
           names={t.content.scrolls}
           value={c.scroll}
           onChange={(scroll) => edit(null, { scroll })}
         />
-        {c.scroll !== 'off' ? (
-          slider('speed', c.speed)
-        ) : (
+        {c.scroll !== 'off' && slider('speed', c.speed)}
+        {runsOf(c) !== 'along' && (
           <Choice<Side>
             label={t.content.side}
             options={['left', 'middle', 'right']}
@@ -342,9 +365,11 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
             onChange={(side) => edit(null, withSide(c, side))}
           />
         )}
+        {position('x')}
+        {position('y')}
+        {recentre}
         {turning}
         <p className="muted">{t.content.textHint}</p>
-        {recentre}
       </>
     )
   return (

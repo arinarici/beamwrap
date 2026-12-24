@@ -243,7 +243,7 @@ await new Session().run(async (s) => {
   s.ok('the picture comes back after a graphics fault')
 
   const file = await s.save()
-  assert.equal(file.version, 10)
+  assert.equal(file.version, 11)
   assert.deepEqual(Object.values(file.shaders).map((x) => x.name), ['Curtain'], 'only what is used goes into the project')
 
   // Deleting one leaves the projects that show it alone.

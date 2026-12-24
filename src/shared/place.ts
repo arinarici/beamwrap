@@ -1,4 +1,4 @@
-import { isPicture } from './content'
+import { isPicture, runsOf, turnOf } from './content'
 import type { Content, Fit, Place, Side, TextContent } from './content'
 import type { Pt } from './geometry'
 
@@ -68,9 +68,10 @@ export function textBox(text: TextContent, width: number, height: number, aspect
   const { x = 0, y = 0, turn = 0, side } = text
   const [moved, across] = alongText(turn, aspect, { x, y })
   const toSide = (textRoom(turn, aspect)[0] * TEXT_FILL - width) / 2
-  // Scrolling text runs through the whole mask, so it only moves across.
-  const along = text.scroll !== 'off' ? 0 : moved + (side === 'left' ? -toSide : side === 'right' ? toSide : 0)
-  const at = fromText(turn, aspect, along, across)
+  const along = moved + (side === 'left' ? -toSide : side === 'right' ? toSide : 0)
+  // Scrolling text runs through the whole mask, so it has no place in that direction.
+  const runs = runsOf(text)
+  const at = fromText(turn, aspect, runs === 'along' ? 0 : along, runs === 'across' ? 0 : across)
   return { x: 0.5 + at.x, y: 0.5 + at.y, w: width / aspect, h: height, turn, aspect }
 }
 
@@ -87,9 +88,11 @@ export function withPlace(c: Content, place: Place): Content {
 
 /** What is left of a step on the mask for this content. */
 export function allowedStep(c: Content, aspect: number, by: Pt): Pt {
-  if (c.kind !== 'text' || c.scroll === 'off') return by
-  const { turn = 0 } = c
-  return fromText(turn, aspect, 0, alongText(turn, aspect, by)[1])
+  const runs = c.kind === 'text' && runsOf(c)
+  if (!runs) return by
+  const turn = turnOf(c)
+  const [along, across] = alongText(turn, aspect, by)
+  return runs === 'along' ? fromText(turn, aspect, 0, across) : fromText(turn, aspect, along, 0)
 }
 
 /** Sends text to a side of its mask, at the height it was moved to. */

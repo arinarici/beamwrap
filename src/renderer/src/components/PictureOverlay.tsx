@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isPicture } from '../../../shared/content'
+import { isPicture, runsOf } from '../../../shared/content'
 import type { Content, Place } from '../../../shared/content'
 import type { Pt } from '../../../shared/geometry'
 import type { DistanceField } from '../../../shared/mask'
@@ -127,7 +127,7 @@ export function PictureOverlay({ size, scene, fields }: {
     if (d.grip === 'turn') {
       const place = { ...d.place, turn: turnedBy(d.box, d.from, to) || undefined }
       // Its side of the mask turns with the text. Moving it back makes it turn around its own middle.
-      const isAside = d.content.kind === 'text' && d.content.scroll === 'off' && d.content.side
+      const isAside = d.content.kind === 'text' && d.content.side && runsOf(d.content) !== 'along'
       const box = isAside && itemBox({ content: withPlace(d.content, place) }, d.space, doc.images)
       return placeItem(d.id, 'drag-turn', box ? { ...place, x: place.x + d.box.x - box.x, y: place.y + d.box.y - box.y } : place)
     }

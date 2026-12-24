@@ -80,6 +80,8 @@ interface State {
   shaderDraft: { code: string; shader: Shader | null; replaces: string | null; fileName?: string } | null
   /** Parts of the panel that are folded away. */
   folded: string[]
+  /** Whether the preview of the content shows where the masks are. */
+  outlines: boolean
 }
 
 export const useStore = create<State>()(() => ({
@@ -114,7 +116,8 @@ export const useStore = create<State>()(() => ({
   notice: null,
   shaders: [],
   shaderDraft: null,
-  folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[]
+  folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[],
+  outlines: localStorage.getItem('outlines') !== 'off'
 }))
 
 const get = useStore.getState
@@ -320,6 +323,12 @@ export function toggleFold(id: string): void {
   const next = folded.includes(id) ? folded.filter((f) => f !== id) : [...folded, id]
   localStorage.setItem('folded', JSON.stringify(next))
   set({ folded: next })
+}
+
+export function toggleOutlines(): void {
+  const outlines = !get().outlines
+  localStorage.setItem('outlines', outlines ? 'on' : 'off')
+  set({ outlines })
 }
 
 // ---- Masks ----

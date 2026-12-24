@@ -1,6 +1,6 @@
 // What masks show, one thing after another: effects, text, pictures, videos and the timeline.
 import assert from 'node:assert/strict'
-import { BLUE, GREEN, RED, Session, YELLOW, colorProportions, contentStage, shots, solidPicture } from './helpers.mjs'
+import { BLUE, GREEN, RED, Session, YELLOW, colorProportions, colorShare, contentStage, shots, solidPicture } from './helpers.mjs'
 
 await new Session().run(async (s) => {
   const stage = await contentStage(s)
@@ -219,6 +219,15 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Put it back in the middle' }).click()
   const back = await measured()
   assert.ok(Math.abs(back.off - still.off) < 0.005 && Math.abs(back.down - still.down) < 0.005, JSON.stringify({ still, back }))
+  // The same by numbers.
+  await page.getByRole('slider', { name: 'Horizontal' }).fill('-20')
+  await page.getByRole('slider', { name: 'Vertical' }).fill('30')
+  const set = await measured()
+  assert.ok(Math.abs(set.off - still.off + 0.2) < 0.005 && Math.abs(set.down - still.down + 0.3) < 0.005, JSON.stringify({ still, set }))
+  await page.getByRole('slider', { name: 'Horizontal' }).fill('0')
+  await page.getByRole('slider', { name: 'Vertical' }).fill('0')
+  await page.waitForTimeout(100)
+  assert.ok(!('x' in (await items())[1].content || 'y' in (await items())[1].content))
   // What does not fit the mask comes into view when it is moved.
   await page.getByRole('textbox', { name: 'Text' }).fill('WWWWWWWWWWWWWWWWWWWW')
   await size.fill('90')
@@ -240,26 +249,72 @@ await new Session().run(async (s) => {
   assert.equal((await items())[1].content.turn, 90)
   await page.getByRole('button', { name: 'Put it back in the middle' }).click()
   await page.getByRole('button', { name: 'Make it straight' }).click()
-  s.ok('text can be moved by hand and with the arrow keys, and snaps to the mask')
+  s.ok('text can be moved by hand, with the arrow keys and by numbers, and snaps to the mask')
+
+  // The mask's edge is in the preview, never on the projector.
+  const color = (await s.save()).masks[0].color
+  const edgeColor = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+  const lit = async () => {
+    await page.waitForTimeout(150)
+    return [await colorShare(page, edgeColor, '.projector canvas'), await colorShare(projector, edgeColor)]
+  }
+  const outlines = page.getByRole('button', { name: 'Outlines' })
+  assert.equal(await outlines.getAttribute('aria-pressed'), 'true')
+  const [seen, onWall] = await lit()
+  assert.ok(seen > 0.001 && onWall === 0, `outlines: ${seen} in the preview, ${onWall} on the projector`)
+  await outlines.click()
+  assert.deepEqual(await lit(), [0, 0], 'the outlines do not go away')
+  await outlines.click()
+  s.ok('the preview shows where the masks are, if wanted')
 
   await size.fill('35')
   await page.getByRole('group', { name: 'Scroll' }).getByRole('button', { name: 'Left' }).click()
   await shows(GREEN, 'text', 0.01)
   assert.match((await items())[1].content.text, /ĞÜŞİÖÇ $/)
-  const flat = await colorProportions(projector, GREEN)
+  // Now and then only the end of the text is in sight.
+  const shaped = async (fits) => {
+    let shape
+    for (const end = Date.now() + 5000; Date.now() < end && !fits(shape); await projector.waitForTimeout(50)) shape = await colorProportions(projector, GREEN)
+    return shape
+  }
+  const flat = await shaped((v) => v > 2)
   const lifted = await dragText(60, -mask.height * 0.2)
   assert.ok(Math.abs(lifted.down + 0.2) < 0.05, JSON.stringify(lifted))
   assert.ok(!('x' in (await items())[1].content), 'scrolling text moved along its own line')
+  assert.deepEqual([await page.getByRole('slider', { name: 'Horizontal' }).count(), await page.getByRole('slider', { name: 'Vertical' }).count()], [0, 1])
   await page.getByRole('button', { name: 'Put it back in the middle' }).click()
+  // Up and down: it goes through the mask, and comes back.
+  const scroll = page.getByRole('group', { name: 'Scroll' })
+  await page.getByRole('slider', { name: 'Speed' }).fill('100')
+  await size.fill('8')
+  for (const [way, sign] of [['Up', -1], ['Down', 1]]) {
+    await scroll.getByRole('button', { name: way }).click()
+    const steps = []
+    let last = (await measured()).down
+    let from = 1, to = -1
+    for (let i = 0; i < 14; i++) {
+      await projector.waitForTimeout(100)
+      const { down, off } = await extent()
+      assert.ok(Math.abs(off) < 0.02, `it left the middle: ${off}`)
+      if (Number.isFinite(down) && Math.abs(down - last) < 0.3) steps.push(Math.sign(down - last))
+      ;(last = down), (from = Math.min(from, down)), (to = Math.max(to, down))
+    }
+    assert.ok(steps.filter((d) => d === sign).length > steps.length * 0.7, `${way}: ${steps}`)
+    assert.ok(to - from > 0.5, `${way}: it only went from ${from} to ${to}`)
+  }
+  assert.deepEqual([await page.getByRole('slider', { name: 'Horizontal' }).count(), await page.getByRole('slider', { name: 'Vertical' }).count()], [1, 0])
+  await scroll.getByRole('button', { name: 'Left' }).click()
+  await page.getByRole('slider', { name: 'Speed' }).fill('50')
+  await size.fill('35')
   await page.getByRole('slider', { name: 'Turn' }).fill('90')
   await page.waitForTimeout(300)
-  const upright = await colorProportions(projector, GREEN)
+  const upright = await shaped((v) => v < 0.7)
   assert.ok(flat > 2 && upright < 0.7, `turned text went from ${flat} to ${upright} times as wide as high`)
   assert.equal((await items())[1].content.turn, 90)
   await page.getByRole('button', { name: 'Make it straight' }).click()
   await page.waitForTimeout(100)
   assert.ok(!('turn' in (await items())[1].content))
-  s.ok('text can be typed, colored, scrolled and turned')
+  s.ok('text can be typed, colored, scrolled in four directions and turned')
 
   const red = s.write('Red.png', await solidPicture(page, '#ff0000'))
   await s.dialogs(red)

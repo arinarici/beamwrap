@@ -1,4 +1,4 @@
-import { isSurfaceEffect, reliefOf, turnOf } from '../../../shared/content'
+import { isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
@@ -113,7 +113,7 @@ uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
 uniform vec2 uTurn, uSpin, uRoom;
-uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint;
+uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
@@ -208,8 +208,10 @@ const PICTURE = `
 
 const STRIP = `
   vec2 s = inPicture(uv);
-  vec4 c = texture(uPicture, vec2(s.x * uBox.z * uAspect / (uBox.w * uPictureAspect) + uShift, s.y));
-  c *= clamp(1.0 + min(s.y, 1.0 - s.y) / max(fwidth(s.y), 1e-6), 0.0, 1.0);
+  float k = uBox.z * uAspect / (uBox.w * uPictureAspect);
+  vec4 c = texture(uPicture, uAcross ? vec2(s.x, s.y / k + uShift) : vec2(s.x * k + uShift, s.y));
+  vec2 inside = clamp(1.0 + min(s, 1.0 - s) / max(fwidth(s), 1e-6), 0.0, 1.0);
+  c *= uAcross ? inside.x : inside.y;
   cover = c.a;
   return c.rgb;`
 
@@ -646,7 +648,7 @@ export class SceneRenderer {
       program = this.use(content.kind === 'color' ? 'solid' : content.effect)
       gl.uniform3f(program.at('uColor'), ...parseColor(content.color))
     } else {
-      const strip = content.kind === 'text' && content.scroll !== 'off'
+      const runs = content.kind === 'text' ? runsOf(content) : null
       let picture: Picture | null
       let box: Box | null = null
       if (content.kind === 'text') ({ picture, box } = this.text(content, aspect, usedTexts))
@@ -654,7 +656,7 @@ export class SceneRenderer {
         picture = this.picture(item.itemId, content, item.local)
         if (picture) box = pictureBox(content.fit, content.place, aspect, picture.aspect)
       }
-      program = this.use(picture ? (strip ? 'strip' : 'picture') : 'solid')
+      program = this.use(picture ? (runs ? 'strip' : 'picture') : 'solid')
       // Black until the picture is there.
       gl.uniform3f(program.at('uColor'), 0, 0, 0)
       if (picture && box) {
@@ -663,10 +665,12 @@ export class SceneRenderer {
         gl.uniform1f(program.at('uPictureAspect'), picture.aspect)
         gl.uniform4f(program.at('uBox'), box.x, box.y, box.w, box.h)
         gl.uniform2f(program.at('uTurn'), ...direction(box.turn))
-        if (strip) {
+        if (runs && content.kind === 'text') {
           const travelled = this.clock(item.itemId, (content.speed / 50) * 0.35, now)
-          const shift = ((travelled / box.h / picture.aspect) % 1) * (content.scroll === 'left' ? 1 : -1)
-          gl.uniform1f(program.at('uShift'), shift)
+          const length = runs === 'along' ? box.h * picture.aspect : (box.w * aspect) / picture.aspect
+          const ahead = content.scroll === 'left' || content.scroll === 'up'
+          gl.uniform1f(program.at('uShift'), ((travelled / length) % 1) * (ahead ? 1 : -1))
+          gl.uniform1i(program.at('uAcross'), runs === 'across' ? 1 : 0)
         }
       }
     }
@@ -732,6 +736,7 @@ export class SceneRenderer {
     if (!text) {
       const layout = layoutText(content, aspect)
       const texture = this.texture(gl.REPEAT)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
       this.upload(drawText(content, layout), true)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)

@@ -1,3 +1,4 @@
+import { runsOf } from '../../../shared/content'
 import type { Item, TextContent } from '../../../shared/content'
 import { TEXT_FILL, textRoom } from '../../../shared/place'
 
@@ -27,7 +28,7 @@ export interface TextLayout {
   canvas: { width: number; height: number }
   /** Pixels in one height of the mask. */
   scale: number
-  /** What it takes up, in heights of the mask. Scrolling text is as long as its room. */
+  /** What it takes up, in heights of the mask. Scrolling text takes up all of its room in the direction it runs. */
   width: number
   height: number
 }
@@ -59,13 +60,13 @@ let ruler: OffscreenCanvasRenderingContext2D | undefined
 export function layoutText(text: TextContent, aspect: number): TextLayout {
   ruler ??= new OffscreenCanvas(1, 1).getContext('2d')!
   const ctx = ruler
-  const scrolls = text.scroll !== 'off'
+  const runs = runsOf(text)
   const { side } = text
   const [long, tall] = textRoom(text.turn ?? 0, aspect)
   const measure = (scale: number): TextLayout => {
     const { step, capital, extra } = setFont(ctx, text, scale)
     // Spaces at the end of a line would push it off its place.
-    const lines = scrolls
+    const lines = runs === 'along'
       ? [text.text.replaceAll('\n', '   ')]
       : wrap(ctx, text.text, scale * long * TEXT_FILL).map((line) => line.trimEnd())
     const sizes = lines.map((line) => ctx.measureText(line))
@@ -80,10 +81,19 @@ export function layoutText(text: TextContent, aspect: number): TextLayout {
       const base = capital / 2 + (i - (lines.length - 1) / 2) * step
       return Math.max(m.actualBoundingBoxAscent - base, m.actualBoundingBoxDescent + base)
     })
-    // Scrolling text is one long strip that repeats without a seam.
-    const wide = scrolls ? Math.max(length + scale * tall * 0.8, scale * long) : 2 * Math.max(...across, length / 2) + 4
-    const canvas = { width: Math.ceil(wide), height: Math.ceil(2 * Math.max(...upright, (lines.length * step) / 2)) + 4 }
-    return { lines, length, canvas, scale, width: scrolls ? long : canvas.width / scale, height: canvas.height / scale }
+    const wide = 2 * Math.max(...across, length / 2) + 4
+    const high = 2 * Math.max(...upright, (lines.length * step) / 2) + 4
+    // Scrolling text is a long strip that repeats without a seam. Some of it is always in sight.
+    const strip = (size: number, room: number): number => Math.max(size + scale * Math.min(long, tall) * 0.8, scale * room)
+    const canvas = {
+      width: Math.ceil(runs === 'along' ? strip(length, long) : wide),
+      height: Math.ceil(runs === 'across' ? strip(high, tall) : high)
+    }
+    return {
+      lines, length, canvas, scale,
+      width: runs === 'along' ? long : canvas.width / scale,
+      height: runs === 'across' ? tall : canvas.height / scale
+    }
   }
   const scale = Math.min(1080, 2560 / long, 2560 / tall)
   const sharp = measure(scale)
@@ -97,7 +107,7 @@ export function drawText(text: TextContent, { lines, length, canvas: { width, he
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d')!
   const { step, capital, extra } = setFont(ctx, text, scale)
-  const { side = 'middle' } = text.scroll !== 'off' ? {} : text
+  const { side = 'middle' } = runsOf(text) === 'along' ? {} : text
   ctx.fillStyle = text.color
   ctx.textAlign = side === 'middle' ? 'center' : side
   const x = width / 2 + (side === 'left' ? -length / 2 : side === 'right' ? length / 2 + extra : extra / 2)

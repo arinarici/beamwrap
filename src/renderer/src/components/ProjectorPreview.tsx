@@ -39,7 +39,12 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
     [doc.images]
   )
   const scene = currentScene(state)
-  /** Marks the masks that are pointed at in the list. Only here, not on the projector. */
+  // Only here, not on the projector: where the masks are, so that there is something to line content up with…
+  const outlines = scene.masks.flatMap((m): DrawItem[] => {
+    const at = state.outlines && mode === 'show' && step === 'content' && m.visible && surfaceOf(m, scene)
+    return at ? [{ kind: 'mask', id: m.id, surface: at, color: m.color, grow: m.grow, feather: 0, fill: 0, outline: 4 }] : []
+  })
+  // …and the masks that are pointed at in the list.
   const marks = scene.masks.flatMap((m): DrawItem[] => {
     const at = state.pointed.includes(m.id) && surfaceOf(m, scene)
     return at ? [{ kind: 'mask', id: m.id, surface: at, color: '#ffffff', grow: m.grow, feather: 0, fill: 0.3, outline: 4 }] : []
@@ -64,7 +69,7 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
                 shaders={doc.shaders}
                 reliefs={state.reliefs}
                 upcoming={allItems(scene)}
-                items={(now) => [...projectorItems(scene, now), ...marks]}
+                items={(now) => [...projectorItems(scene, now), ...outlines, ...marks]}
                 animated={isAnimated(scene)}
               />
               {mode === 'show' && step === 'content' && <PictureOverlay size={size} scene={scene} fields={fields} />}

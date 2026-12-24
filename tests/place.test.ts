@@ -134,6 +134,13 @@ describe('turned pictures', () => {
       expect(step.x * 2 * direction(turn)[0] + step.y * direction(turn)[1], `${turn}`).toBeCloseTo(0)
     }
   })
+  it('text that scrolls up or down only moves along its lines, and keeps its side', () => {
+    const scrolls: TextContent = { ...text, scroll: 'up', x: 0.1, y: 0.2 }
+    near(textBox(scrolls, 0.4, 1, 2), { x: 0.6, y: 0.5 })
+    near(boxPoint(textBox({ ...scrolls, x: 0, side: 'left' }, 0.4, 1, 2), -1, 0), { x: 0.03, y: 0.5 })
+    near(allowedStep(scrolls, 2, { x: 0.3, y: 0.2 }), { x: 0.3, y: 0 })
+    near(allowedStep({ ...scrolls, turn: 90 }, 2, { x: 0.3, y: 0.2 }), { x: 0, y: 0.2 })
+  })
   it('a side is where text goes, at the height it was moved to', () => {
     expect(withSide({ ...text, x: 0.2, y: 0.3 }, 'right')).toEqual({ ...text, side: 'right', y: 0.3 })
     expect(withSide({ ...text, x: 0.2, y: 0.3, turn: -90, side: 'left' }, 'middle')).toEqual({ ...text, x: 0.2, turn: -90 })

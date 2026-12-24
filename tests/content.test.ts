@@ -38,6 +38,7 @@ describe('sequence', () => {
     expect(isValidItem({ ...list[0], content: { ...text, turn: 500 } }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { ...text, face: 'Futura-Bold', spacing: -10, side: 'left' } }, has)).toBe(true)
     expect(isValidItem({ ...list[0], content: { ...text, x: -0.2, y: 1.1 } }, has)).toBe(true)
+    expect(isValidItem({ ...list[0], content: { ...text, scroll: 'up' } }, has)).toBe(true)
     expect(isValidItem({ ...list[0], content: { ...text, spacing: NaN } }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { ...text, y: 'up' as never } }, has)).toBe(false)
     expect(isValidItem({ ...list[0], content: { ...text, side: 'up' as never } }, has)).toBe(false)

@@ -74,7 +74,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
      upwards.
    - *Text.* Type it, then pick any font on this Mac from a list that shows your own words in each one;
      the arrow keys go through them while you watch the wall. *Style* has the font's light, bold, italic or
-     condensed versions. Set the size, the room between the letters and the side it stands on, or let it scroll.
+     condensed versions. Set the size, the room between the letters and the side it stands on. *Horizontal*
+     and *Vertical* put it in an exact spot, and *Scroll* lets it run to the left, right, up or down.
+   - *Outlines* above the preview shows where the masks are, so that you see what to line things up with. The
+     lines are never on the projector.
    - *Several at once.* *On top* adds a row that shows at the same time, in front of the others. Drop
      several files on the right half of the window and they lie side by side.
    - *One after another.* *Next* adds an item that plays after the others in its row. On the timeline,

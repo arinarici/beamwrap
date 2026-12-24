@@ -356,7 +356,7 @@ await new Session().run(async (s) => {
 
   const before = await share(RED)
   const saved = await s.save()
-  assert.equal(saved.version, 10)
+  assert.equal(saved.version, 11)
   assert.deepEqual(s.problems, [])
   await s.app.close()
   p = await s.launch(OFFLINE)

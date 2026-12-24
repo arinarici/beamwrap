@@ -18,7 +18,7 @@ export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
 export const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
 
 export type Fit = 'fill' | 'fit'
-export type Scroll = 'off' | 'left' | 'right'
+export type Scroll = 'off' | 'left' | 'right' | 'up' | 'down'
 export type Side = 'left' | 'middle' | 'right'
 
 /** Moves a picture away from the middle of its mask, in shares of the mask, and resizes it. */
@@ -58,7 +58,7 @@ export type Content =
       face?: string
       /** Extra room between letters, in hundredths of the text's height. Unset is none. */
       spacing?: number
-      /** Unset is the middle. Scrolling text has no side. */
+      /** Unset is the middle. Text that runs to the left or right has no side. */
       side?: Side
       /** How far it was moved, in shares of the mask. Unset is not at all. */
       x?: number
@@ -67,6 +67,10 @@ export type Content =
     }
 
 export type TextContent = Extract<Content, { kind: 'text' }>
+
+/** Whether text runs along its lines, as one long line, or across them. Null when it stands still. */
+export const runsOf = ({ scroll }: TextContent): 'along' | 'across' | null =>
+  scroll === 'off' ? null : scroll === 'left' || scroll === 'right' ? 'along' : 'across'
 
 export type Transition = 'cut' | 'fade' | 'wipe'
 
@@ -233,7 +237,7 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
   if (c.kind === 'text')
     return (
       isText(c.text) && isText(c.font) && isColor(c.color) && [c.size, c.speed].every(isPercent) &&
-      ['off', 'left', 'right'].includes(c.scroll) && (c.face === undefined || isText(c.face)) &&
+      ['off', 'left', 'right', 'up', 'down'].includes(c.scroll) && (c.face === undefined || isText(c.face)) &&
       Math.abs(c.spacing ?? 0) <= 100 && ['left', 'middle', 'right'].includes(c.side ?? 'middle') &&
       [c.x ?? 0, c.y ?? 0].every(Number.isFinite)
     )
