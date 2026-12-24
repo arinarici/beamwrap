@@ -139,6 +139,50 @@ await new Session().run(async (s) => {
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(100)
 
+  await stretch([200, 300], [400, 500])
+  const turner = page.locator('.shape-editor [data-turn]')
+  const spot = async (what) => {
+    const b = await what.boundingBox()
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  const handle = await spot(page.locator('.shape-editor [data-corner="2"]'))
+  const [fromX, fromY] = await s.onPhoto(400, 500)
+  const [toX, toY] = await s.onPhoto(450, 550)
+  await s.drag(handle, [handle[0] + toX - fromX, handle[1] + toY - fromY])
+  const larger = (await outline())[1]
+  near(larger[0], 325, 300)
+  near(larger[3], 200, 425)
+  assert.ok(size(larger).every((v) => Math.abs(v - 250) < 4), `it became ${size(larger)}`)
+  await page.keyboard.press('Backspace')
+
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
+  await stretch([150, 350], [350, 450])
+  const [midX, midY] = await s.onPhoto(250, 400)
+  const top = await spot(turner)
+  // Not quite a quarter turn: it settles there.
+  const far = midY - top[1]
+  await page.mouse.move(...top)
+  await page.mouse.down()
+  await page.mouse.move(midX + far * 0.7, midY - far * 0.7, { steps: 5 })
+  const tilted = await page.locator('.shape-editor .shape-frame').evaluate((el) => el.parentElement.getAttribute('transform'))
+  assert.match(tilted, /^rotate\(4[4-6]/)
+  await page.mouse.move(midX + far, midY - far * 0.02, { steps: 5 })
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const upright = (await outline())[1]
+  assert.deepEqual(size(upright).map(Math.round), [100, 200])
+  near(upright[0], 300, 300)
+  await s.menu('Undo')
+  await page.waitForTimeout(100)
+  near((await outline())[1][0], 150, 350)
+  // A picked point has no frame, the shape as a whole does.
+  await s.clickPhoto(150, 350)
+  assert.equal(await turner.count(), 0)
+  await s.clickPhoto(250, 400)
+  await turner.waitFor()
+  await page.keyboard.press('Backspace')
+  await page.getByRole('button', { name: 'Circle', exact: true }).click()
+
   // A click draws nothing, and Esc drops what is being drawn but keeps the tool.
   await s.clickPhoto(200, 400)
   await stretch([100, 300], [400, 500], () => page.keyboard.press('Escape'))
@@ -154,7 +198,7 @@ await new Session().run(async (s) => {
   await page.waitForTimeout(200)
   assert.deepEqual(await outline(), drawn)
   await page.getByRole('button', { name: 'Pen', exact: true }).click()
-  s.ok('rectangles and circles are drawn in one drag, evenly with Shift, from the middle with Option')
+  s.ok('rectangles and circles are drawn in one drag, and resized and turned by their frame')
 
   await page.keyboard.press('Escape')
   await page.locator('.shape-editor').waitFor({ state: 'detached' })

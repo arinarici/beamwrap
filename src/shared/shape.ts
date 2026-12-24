@@ -163,6 +163,79 @@ export function moveAll(points: PenPoint[], by: Pt): PenPoint[] {
   return points.map((p) => ({ ...p, x: p.x + by.x, y: p.y + by.y }))
 }
 
+/** The box around an outline. */
+export function boundsOf(points: PenPoint[]): Box {
+  const line = flatten(points)
+  const xs = line.map((p) => p.x)
+  const ys = line.map((p) => p.y)
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
+}
+
+export const middleOf = (b: Box): Pt => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
+
+/**
+ * The frame that resizes and turns a shape: `gap` around it, but inside it on
+ * a side where the photo ends, so that its corners can always be reached.
+ */
+export function frameAround(box: Box, gap: number, room: Size): Box {
+  const sides = (from: number, to: number, end: number): [number, number] => {
+    const edge = gap / 2
+    const a = from - gap >= edge ? from - gap : Math.max(from + gap, edge)
+    const b = to + gap <= end - edge ? to + gap : Math.min(to - gap, end - edge)
+    if (b - a >= gap * 2) return [a, b]
+    const middle = Math.min(Math.max((a + b) / 2, edge + gap), end - edge - gap)
+    return [middle - gap, middle + gap]
+  }
+  const [left, right] = sides(box.x, box.x + box.width, room.width)
+  const [top, bottom] = sides(box.y, box.y + box.height, room.height)
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function around(points: PenPoint[], centre: Pt, change: (p: Pt) => Pt): PenPoint[] {
+  return points.map((p) => ({ ...p, ...plus(centre, change(minus(p, centre))), in: p.in && change(p.in), out: p.out && change(p.out) }))
+}
+
+/**
+ * Drags corner `i` of the box around a shape, clockwise from the top left. Its
+ * proportions stay, and so does the opposite corner, or the middle if `centred`.
+ */
+export function resizeAll(points: PenPoint[], i: number, by: Pt, smallest: number, centred = false): PenPoint[] {
+  const box = boundsOf(points)
+  const corners = rectangle(box)
+  const fixed = centred ? middleOf(box) : corners[(i + 2) % 4]
+  const reach = minus(corners[i], fixed)
+  const to = plus(reach, by)
+  const least = Math.min(smallest / Math.max(box.width, box.height), 1)
+  const k = Math.max((to.x * reach.x + to.y * reach.y) / (reach.x ** 2 + reach.y ** 2), least)
+  return around(points, fixed, (p) => times(p, k))
+}
+
+/** Turns a shape around the middle of its box. */
+export function turnAll(points: PenPoint[], degrees: number): PenPoint[] {
+  const c = Math.cos((degrees * Math.PI) / 180)
+  const s = Math.sin((degrees * Math.PI) / 180)
+  return around(points, middleOf(boundsOf(points)), (p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }))
+}
+
+const angle = (from: Pt, to: Pt): number => (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
+
+/**
+ * How far a pointer that went from `from` to `to` turns a shape, in degrees.
+ * It settles on quarter turns, and where the shape's first straight side is level or upright.
+ */
+export function turnBetween(points: PenPoint[], from: Pt, to: Pt): number {
+  const middle = middleOf(boundsOf(points))
+  const turn = angle(middle, to) - angle(middle, from)
+  const side = points.map((_, i) => edge(points, i)).find((e) => e.straight)
+  for (const start of [0, side ? angle(side.a, side.b) : 0]) {
+    const quarter = Math.round((start + turn) / 90) * 90
+    if (Math.abs(start + turn - quarter) < 2.5) return quarter - start
+  }
+  return turn
+}
+
 /** On a smooth point the opposite handle turns along and keeps its length. */
 export function moveHandle(points: PenPoint[], i: number, side: Side, offset: Pt, breakApart = false): PenPoint[] {
   const p = points[i]

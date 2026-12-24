@@ -115,6 +115,10 @@ button.tool.active { background: var(--accent); color: var(--accent-text); }
 .shape-editor.over-point, .shape-editor.over-handle { cursor: grab; }
 .shape-editor.over-edge { cursor: pointer; }
 .shape-editor.over-inside { cursor: move; }
+.shape-editor.over-falling { cursor: nwse-resize; }
+.shape-editor.over-rising { cursor: nesw-resize; }
+.shape-editor.over-turn { cursor: grab; }
+.shape-frame { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 4; }
 .shape-editor.dragging { cursor: grabbing; }
 .shape-line { fill: none; stroke: var(--accent); stroke-width: 2.5; }
 .shape-line.moving, .shape-line.draft { fill: rgb(255 181 46 / 0.2); }

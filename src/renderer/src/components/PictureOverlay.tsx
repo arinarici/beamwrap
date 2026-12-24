@@ -11,7 +11,7 @@ import { videoInfo } from '../lib/media'
 import { boxOutline, itemBox, maskSpace, pickAt } from '../lib/pictures'
 import type { MaskSpace } from '../lib/pictures'
 import { endDrag, findItem, pickItem, pickMask, placeItem, useStore } from '../store'
-import { t } from '../strings'
+import { TurnHandle } from './TurnHandle'
 
 const REACH = 16
 const HANDLE = 6
@@ -191,11 +191,7 @@ export function PictureOverlay({ size, scene, fields }: {
               rx="2"
             />
           ))}
-          <g data-turn className="picture-turn" transform={`translate(${handle.x} ${handle.y})`}>
-            <title>{t.content.turnHandle}</title>
-            <circle r="13" />
-            <path d="M5.500 0a5.500 5.500 0 1 1-1.800-4.100M4.200-7.500v3.700H.5" />
-          </g>
+          <TurnHandle at={handle} />
         </>
       )}
     </svg>

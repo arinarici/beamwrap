@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Pt } from '../../../shared/geometry'
 import {
-  bendEdge, circle, corner, encloses, hitTest, insertPoint, moveAll, moveHandle, movePenPoint, pullBox, rectangle, toPath
+  bendEdge, boundsOf, circle, corner, encloses, frameAround, hitTest, insertPoint, middleOf, moveAll, moveHandle, movePenPoint,
+  pullBox, rectangle, resizeAll, toPath, turnAll, turnBetween
 } from '../../../shared/shape'
-import type { Hit, PenPoint, Shape } from '../../../shared/shape'
+import type { Box, Hit, PenPoint, Shape } from '../../../shared/shape'
 import type { Size } from '../../../shared/surface'
 import type { Mask } from '../lib/project'
 import { addShape, closeDraft, curvePicked, deletePicked, set, setShapePoints, useStore } from '../store'
+import { TurnHandle } from './TurnHandle'
 
 interface Props {
   mask: Mask | undefined
@@ -15,18 +17,44 @@ interface Props {
   scale: number
 }
 
+/** What resizes and turns a whole shape. */
+interface Frame {
+  box: Box
+  /** Where the handle that turns it is. */
+  turn: Pt
+  middle: Pt
+}
+
+/** Parts of the frame. Corners count clockwise from the top left. */
+type Grip = { kind: 'corner'; shapeId: string; index: number } | { kind: 'turn'; shapeId: string }
+
 type Drag =
   /** Placing a point; moving on pulls out its handles. */
   | { kind: 'place'; at: Pt }
   /** Pulling open a rectangle or circle. */
   | { kind: 'box'; from: Pt; to: Pt }
-  | { kind: 'edit'; hit: Hit; from: Pt; before: PenPoint[]; moved: boolean }
+  | { kind: 'edit'; hit: Hit | Grip; from: Pt; before: PenPoint[]; frame: Frame | null; moved: boolean }
 
 const ARROWS: Record<string, Pt> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 }
+}
+
+/** In screen pixels: from a shape to its frame, and from there to the handle that turns it. */
+const GAP = 18
+const STALK = 30
+
+function frameOf(points: PenPoint[], photo: Size, px: number): Frame {
+  const bounds = boundsOf(points)
+  const box = frameAround(bounds, GAP * px, photo)
+  const stalk = STALK * px
+  const x = box.x + box.width / 2
+  const below = box.y + box.height + stalk
+  // Above the frame, or below it, or else inside it.
+  const y = box.y - stalk >= stalk / 2 ? box.y - stalk : below <= photo.height - stalk / 2 ? below : box.y + stalk
+  return { box, turn: { x, y }, middle: middleOf(bounds) }
 }
 
 /** The pen: draws outlines, and edits the ones the mask already has. */
@@ -36,7 +64,12 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   const drag = useRef<Drag | null>(null)
   const [cursor, setCursor] = useState<Pt | null>(null)
   /** Edited points on their way to the store. The mask itself is redrawn once, at the end. */
-  const [live, setLive] = useState<{ shapeId: string; points: PenPoint[] } | null>(null)
+  const [live, setLive] = useState<{
+    shapeId: string
+    points: PenPoint[]
+    /** The frame as it was when a turn began, and how far it has turned with the shape. */
+    turned?: { frame: Frame; degrees: number }
+  } | null>(null)
   /** The rectangle or circle being pulled open. */
   const [pulled, setPulled] = useState<PenPoint[] | null>(null)
   const liveRef = useRef(live)
@@ -44,6 +77,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
 
   const shapes: Shape[] = (mask?.shapes ?? []).map((s) => (s.id === live?.shapeId ? { ...s, points: live.points } : s))
   const px = 1 / scale
+  const pickedShape = shapes.find((s) => s.id === picked?.shapeId)
+  const pickedPoint = pickedShape && picked && picked.index !== null ? pickedShape.points[picked.index] : undefined
+  const frame =
+    live?.turned?.frame ?? (pickedShape && picked?.index === null && !draft.length ? frameOf(pickedShape.points, photo, px) : null)
 
   const preview = (next: typeof live): void => {
     liveRef.current = next
@@ -83,12 +120,21 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   })
   const screenDistance = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y) * scale
   const closes = (p: Pt): boolean => encloses(draft) && screenDistance(p, draft[0]) < 14
-  const grab = (p: Pt): Hit | null => (draft.length ? null : hitTest(shapes, picked, p, 12 * px))
+  const grip = (p: Pt): Grip | null => {
+    if (!frame || !pickedShape) return null
+    const shapeId = pickedShape.id
+    if (screenDistance(p, frame.turn) < 15) return { kind: 'turn', shapeId }
+    const index = rectangle(frame.box).findIndex((c) => screenDistance(p, c) < 12)
+    return index < 0 ? null : { kind: 'corner', shapeId, index }
+  }
+  const grab = (p: Pt): Hit | Grip | null => (draft.length ? null : (grip(p) ?? hitTest(shapes, picked, p, 12 * px)))
 
   const edited = (d: Extract<Drag, { kind: 'edit' }>, to: Pt, alt: boolean): PenPoint[] => {
     const { hit, before, from } = d
     const by = { x: to.x - from.x, y: to.y - from.y }
     if (hit.kind === 'inside') return moveAll(before, by)
+    if (hit.kind === 'turn') return turnAll(before, turnBetween(before, from, to))
+    if (hit.kind === 'corner') return resizeAll(before, hit.index, by, 10 * px, alt)
     const p = before[hit.index]
     if (hit.kind === 'point') return movePenPoint(before, hit.index, onPhoto({ x: p.x + by.x, y: p.y + by.y }))
     if (hit.kind === 'edge') return bendEdge(before, hit.index, hit.t, to)
@@ -127,7 +173,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       return set({ draft: [...draft, corner(at)], picked: null })
     }
     const { points } = shapes.find((s) => s.id === hit.shapeId)!
-    drag.current = { kind: 'edit', hit, from: p, before: points, moved: false }
+    drag.current = { kind: 'edit', hit, from: p, before: points, frame, moved: false }
     const index = hit.kind === 'point' || hit.kind === 'handle' ? hit.index : null
     set({ picked: { shapeId: hit.shapeId, index } })
   }
@@ -148,7 +194,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       return set({ draft: [...draft.slice(0, -1), point] })
     }
     d.moved ||= screenDistance(p, d.from) >= 3
-    if (d.moved) preview({ shapeId: d.hit.shapeId, points: edited(d, p, e.altKey) })
+    if (!d.moved) return
+    const turned =
+      d.hit.kind === 'turn' && d.frame ? { frame: d.frame, degrees: turnBetween(d.before, d.from, p) } : undefined
+    preview({ shapeId: d.hit.shapeId, points: edited(d, p, e.altKey), turned })
   }
 
   const onPointerUp = (e: React.PointerEvent): void => {
@@ -196,8 +245,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
         if (!nudge({ x: arrow.x * step, y: arrow.y * step })) return
       } else if (e.key === 'Escape') {
         if (!dropPulled()) set(draft.length ? { draft: [] } : { tool: null })
-      }
-      else if (e.key === 'Enter' && draft.length) closeDraft()
+      } else if (e.key === 'Enter' && draft.length) closeDraft()
       else if (e.key === 'Backspace' || e.key === 'Delete') {
         commit()
         if (draft.length) set({ draft: draft.slice(0, -1) })
@@ -214,11 +262,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   })
 
   const placing = drag.current?.kind === 'place'
-  const over = cursor && !drag.current ? grab(cursor)?.kind : undefined
+  const under = cursor && !drag.current ? grab(cursor) : null
+  const over = under?.kind === 'corner' ? (under.index % 2 ? 'rising' : 'falling') : under?.kind
   // While drawing, the next line follows the pointer.
   const rubber = draft.length && cursor && !placing ? [...draft, corner(closes(cursor) ? draft[0] : cursor)] : draft
-  const pickedShape = shapes.find((s) => s.id === picked?.shapeId)
-  const pickedPoint = pickedShape && picked && picked.index !== null ? pickedShape.points[picked.index] : undefined
 
   return (
     <svg
@@ -254,6 +301,15 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
             />
           ))
         )}
+      {frame && (
+        <g transform={live?.turned && `rotate(${live.turned.degrees} ${frame.middle.x} ${frame.middle.y})`}>
+          <rect className="shape-frame" {...frame.box} />
+          {rectangle(frame.box).map((c, i) => (
+            <rect key={i} data-corner={i} className="picture-corner" x={c.x - 6 * px} y={c.y - 6 * px} width={12 * px} height={12 * px} rx={2 * px} />
+          ))}
+          <TurnHandle at={frame.turn} scale={px} />
+        </g>
+      )}
       {pulled && <path className="shape-line draft" d={toPath(pulled, true)} />}
       {pickedPoint && <Handles point={pickedPoint} px={px} />}
       {draft.length > 0 && (

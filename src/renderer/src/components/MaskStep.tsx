@@ -28,14 +28,13 @@ const FORMS: Form[] = ['pen', 'rectangle', 'circle']
 const GUESSES: GuessSize[] = ['auto', 'small', 'medium', 'large']
 
 export function MaskStep(): React.JSX.Element {
-  const { models, tool, form, busy, doc, activeMaskId, choosing, draft } = useStore()
+  const { models, tool, form, busy, doc, activeMaskId, choosing, draft, picked } = useStore()
   const hasShape = doc.masks.some((m) => m.id === activeMaskId && m.shapes.length > 0)
   const model = models.segment
   const smart = tool === 'add' || tool === 'remove'
   const editing = tool === 'shape' && hasShape && !draft.length
-  const hint = choosing
-    ? t.group.choose
-    : tool !== 'shape' ? t.toolHints[tool ?? 'none'] : editing ? t.formEdit(form) : t.formHints[form]
+  const shapeHint = !editing ? t.formHints[form] : picked?.index === null ? t.shapeHint(form) : t.pointHint
+  const hint = choosing ? t.group.choose : tool === 'shape' ? shapeHint : t.toolHints[tool ?? 'none']
   useEffect(warmUp, [model.state])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

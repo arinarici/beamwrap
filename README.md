@@ -52,7 +52,8 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    drag; Shift makes them even, Option starts from the middle. With the *Pen*, click for a corner, or hold
    and drag for a curve, and click the first point to finish. Shapes stay editable: drag a point to move
    it, drag a line to bend it, click a line to add a point, double-click a point to switch between corner
-   and curve.
+   and curve. Click inside a shape for the whole of it: drag it to move it, a corner of its frame to resize
+   it, the round handle to turn it.
    *Done* or Esc hides the points again; double-click a shape to bring them back.
 
    *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together;
@@ -162,6 +163,7 @@ same on another Mac; *Keep in My effects* adds them to the list there.
 | Pinch, or Cmd + scroll | Zoom the photo, or the projector's picture in *Align* |
 | Enter / Esc | Finish / cancel a shape |
 | Shift, Option while drawing a rectangle or circle | Even sides, from the middle |
+| Option while resizing a shape | Resize it from the middle |
 | Esc | Put the tool away: points hide, and clicks only pick a mask |
 | Delete | Remove the selected point, or the whole shape |
 | Arrow keys, on a shape | Move the selected point or shape by 1 photo pixel (Shift: 10) |
