@@ -31,28 +31,41 @@ export function drawText(content: TextContent, aspect: number, tall: number): Of
   const canvas = new OffscreenCanvas(1, 1)
   const ctx = canvas.getContext('2d')!
   const share = (0.05 + (content.size / 100) * 0.9) / tall
-  const font = (): string => `700 ${Math.round(height * share)}px "${content.font}", "Helvetica Neue", sans-serif`
+  // On a Mac without this style the font itself takes over, and without the font a plain one.
+  const [weight, face] = content.face === undefined ? [700, ''] : [400, `"${content.face}", `]
+  /** Gives back how much wider the letters' spacing makes the text at its end. */
+  const setFont = (): number => {
+    const size = Math.round(height * share)
+    const spacing = (size * (content.spacing ?? 0)) / 100
+    ctx.font = `${weight} ${size}px ${face}"${content.font}", "Helvetica Neue", sans-serif`
+    ctx.letterSpacing = `${spacing}px`
+    return spacing
+  }
   const single = content.text.replaceAll('\n', '   ')
-  ctx.font = font()
+  setFont()
   let width = Math.round(height * aspect)
   if (scrolls) {
     const strip = (): number => Math.max(ctx.measureText(single).width + height * 0.8, height * aspect)
     if (strip() > 8192) {
       height = Math.floor((height * 8192) / strip())
-      ctx.font = font()
+      setFont()
     }
     width = Math.min(Math.ceil(strip()), 8192)
   }
   canvas.width = Math.max(width, 2)
   canvas.height = Math.max(height, 2)
   // Resizing resets the context.
-  ctx.font = font()
+  const extra = setFont()
+  const { side = 'middle' } = scrolls ? {} : content
   ctx.fillStyle = content.color
-  ctx.textAlign = 'center'
+  ctx.textAlign = side === 'middle' ? 'center' : side
   ctx.textBaseline = 'middle'
-  const lines = scrolls ? [single] : wrap(ctx, content.text, width * 0.94)
+  // Spaces at the end of a line would push it off its place.
+  const lines = scrolls ? [single] : wrap(ctx, content.text, width * 0.94).map((line) => line.trimEnd())
   const lineHeight = height * share * 1.15
-  lines.forEach((line, i) => ctx.fillText(line, width / 2, height / 2 + (i - (lines.length - 1) / 2) * lineHeight))
+  // The last letter has room after it as well, which is not part of the text.
+  const x = side === 'left' ? width * 0.03 : side === 'right' ? width * 0.97 + extra : (width + extra) / 2
+  lines.forEach((line, i) => ctx.fillText(line, x, height / 2 + (i - (lines.length - 1) / 2) * lineHeight))
   return canvas
 }
 

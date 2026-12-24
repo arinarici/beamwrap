@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cellQuads, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
-import { boxCorners, boxPoint, inBox, movedPlace, pictureBox, resizedPlace, sideBySide, textBox, turnedBy, withTurn } from '../src/shared/place'
+import { boxCorners, boxPoint, inBox, movedPlace, pictureBox, resizedPlace, sideBySide, textBox, turnedBy, turnedRoom, withTurn } from '../src/shared/place'
 import type { Box } from '../src/shared/place'
 import { turnOf } from '../src/shared/content'
 import { flatOffsets, warper } from '../src/shared/surface'
@@ -100,10 +100,24 @@ describe('turned pictures', () => {
       expect(Math.min(end.x, end.y, 1 - end.x, 1 - end.y), `${turn}`).toBeGreaterThan(0)
     }
   })
+  it('a turned effect has room for the whole mask', () => {
+    expect(turnedRoom(0, 1.6)).toEqual([1.6, 1])
+    const [width, height] = turnedRoom(-90, 1.6)
+    expect(width).toBeCloseTo(1)
+    expect(height).toBeCloseTo(1.6)
+    for (const turn of [10, 45, -80, 135]) {
+      const [w, h] = turnedRoom(turn, 1.6)
+      const box: Box = { x: 0.5, y: 0.5, w: w / 1.6, h, turn, aspect: 1.6 }
+      for (const x of [0.001, 0.999]) for (const y of [0.001, 0.999]) expect(inBox(box, { x, y }), `${turn}`).toBe(true)
+    }
+  })
   it('straight leaves nothing behind in the project', () => {
     const text = { kind: 'text' as const, text: '', font: '', color: '', size: 1, scroll: 'off' as const, speed: 1 }
     expect(turnOf(withTurn(text, 12))).toBe(12)
     expect(JSON.stringify(withTurn(withTurn(text, 12), 0))).toBe(JSON.stringify(text))
+    const effect = { kind: 'effect' as const, effect: 'fire' as const, color: '', speed: 1, intensity: 1, size: 1 }
+    expect(turnOf(withTurn(effect, -90))).toBe(-90)
+    expect(JSON.stringify(withTurn(withTurn(effect, 12), 0))).toBe(JSON.stringify(effect))
     const image = { kind: 'image' as const, imageId: '', name: '', fit: 'fit' as const, place }
     expect(withTurn(image, -30)).toMatchObject({ place: { ...place, turn: -30 } })
     expect(turnOf(image)).toBe(0)

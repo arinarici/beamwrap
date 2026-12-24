@@ -25,17 +25,20 @@ const clamp = (v: number, min: number, max: number): number => Math.min(Math.max
 export const direction = (turn: number): [number, number] => [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)]
 const spread = (turn: number): number[] => direction(turn).map(Math.abs)
 
+/** Width and height, in heights of the mask, of the smallest turned box that leaves no part of the mask empty. */
+export function turnedRoom(turn: number, aspect: number): [number, number] {
+  const [c, s] = spread(turn)
+  return [aspect * c + s, aspect * s + c]
+}
+
 /**
  * Aspects are width over height. Fit shows all of an upright picture and keeps
  * its size when it is turned. Fill leaves no part of the mask empty at any angle.
  */
 export function pictureBox(fit: Fit, place: Place | undefined, maskAspect: number, pictureAspect: number): Box {
   const { x, y, zoom, turn = 0 } = place ?? CENTRED
-  const [c, s] = spread(turn)
-  const size =
-    fit === 'fit'
-      ? Math.min(maskAspect / pictureAspect, 1)
-      : Math.max((maskAspect * c + s) / pictureAspect, maskAspect * s + c)
+  const [width, height] = turnedRoom(turn, maskAspect)
+  const size = fit === 'fit' ? Math.min(maskAspect / pictureAspect, 1) : Math.max(width / pictureAspect, height)
   const h = size * zoom
   return { x: 0.5 + x, y: 0.5 + y, w: (h * pictureAspect) / maskAspect, h, turn, aspect: maskAspect }
 }
@@ -111,8 +114,8 @@ export function turnedBy(box: Box, from: Pt, to: Pt): number {
 }
 
 export function withTurn(c: Content, turn: number): Content {
-  if (c.kind === 'text') return { ...c, turn: turn || undefined }
-  return isPicture(c) ? { ...c, place: { ...(c.place ?? CENTRED), turn: turn || undefined } } : c
+  if (c.kind === 'color') return c
+  return isPicture(c) ? { ...c, place: { ...(c.place ?? CENTRED), turn: turn || undefined } } : { ...c, turn: turn || undefined }
 }
 
 export const zoomedPlace = (start: Place, by: number): Place => ({

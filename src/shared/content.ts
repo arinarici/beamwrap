@@ -17,13 +17,9 @@ export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
 /** Colors that are easy to tell apart, for masks and for mixed effects. */
 export const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
 
-export const FONTS = [
-  'Helvetica Neue', 'Avenir Next', 'Futura', 'Impact', 'Georgia', 'Didot',
-  'American Typewriter', 'Marker Felt', 'Menlo'
-] as const
-
 export type Fit = 'fill' | 'fit'
 export type Scroll = 'off' | 'left' | 'right'
+export type Side = 'left' | 'middle' | 'right'
 
 /** Moves a picture away from the middle of its mask, in shares of the mask, and resizes it. */
 export interface Place {
@@ -43,6 +39,8 @@ export type Content =
       relief?: number
       /** On a group: a different effect and color on every mask. The number picks which goes where. */
       mix?: number
+      /** Degrees clockwise, here and below. Unset is straight. */
+      turn?: number
     }
   | {
       kind: 'shader'; shaderId: string; speed: number; intensity: number; size: number; relief: number
@@ -50,11 +48,18 @@ export type Content =
       color: string | null
       /** Controls of its own that were moved. */
       values: Record<string, ParamValue>
+      turn?: number
     }
   | { kind: 'image'; imageId: string; name: string; fit: Fit; place?: Place }
   | { kind: 'video'; path: string; name: string; fit: Fit; place?: Place }
   | {
       kind: 'text'; text: string; font: string; color: string; size: number; scroll: Scroll; speed: number
+      /** Names one style of the font. Unset is its bold one. */
+      face?: string
+      /** Extra room between letters, in hundredths of the text's height. Unset is none. */
+      spacing?: number
+      /** Unset is the middle. Scrolling text has no side. */
+      side?: Side
       turn?: number
     }
 
@@ -125,7 +130,11 @@ export function mixAt(seed: number, index: number): Pick<Effect, 'effect' | 'col
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'
 
 /** Degrees clockwise. */
-export const turnOf = (c: Content): number => (c.kind === 'text' ? c.turn : isPicture(c) ? c.place?.turn : 0) ?? 0
+export const turnOf = (c: Content): number => (isPicture(c) ? c.place?.turn : c.kind === 'color' ? 0 : c.turn) ?? 0
+
+/** Effects drawn along the mask's edge look the same at any angle. */
+export const canTurn = (c: Content): boolean =>
+  c.kind !== 'color' && !(c.kind === 'effect' && c.mix === undefined && ['edge', 'pulse'].includes(c.effect))
 
 export const MIN_DURATION = 1
 export const MAX_DURATION = 120
@@ -219,7 +228,8 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
   if (c.kind === 'text')
     return (
       isText(c.text) && isText(c.font) && isColor(c.color) && [c.size, c.speed].every(isPercent) &&
-      ['off', 'left', 'right'].includes(c.scroll)
+      ['off', 'left', 'right'].includes(c.scroll) && (c.face === undefined || isText(c.face)) &&
+      Math.abs(c.spacing ?? 0) <= 100 && ['left', 'middle', 'right'].includes(c.side ?? 'middle')
     )
   return false
 }

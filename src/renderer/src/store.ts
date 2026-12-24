@@ -893,7 +893,7 @@ export function putShader(shader: Shader, where: string | null | 'everywhere'): 
   const owner = ownerOf(where)
   const before = findItem(where)?.content
   if (!owner || !before) return addItem(ownContent(mine), { shader: mine })
-  const kept = before.kind === 'effect' || before.kind === 'shader' ? { speed: before.speed, intensity: before.intensity, size: before.size } : {}
+  const kept = before.kind === 'effect' || before.kind === 'shader' ? { speed: before.speed, intensity: before.intensity, size: before.size, turn: before.turn } : {}
   const put = editItems(owner.id, (items) => items.map((i) => (i.id === where ? { ...i, content: { ...ownContent(mine), ...kept } } : i)))
   change(null, (d) => ({ ...put(d), shaders: { ...d.shaders, [mine.id]: mine } }))
 }

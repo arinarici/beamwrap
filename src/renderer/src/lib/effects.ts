@@ -5,8 +5,8 @@ import type { EffectId } from '../../../shared/content'
  *
  *   vec3 effect(vec2 uv, vec2 p, float t, float edge)
  *
- * uv    0..1 across the mask, y down
- * p     centred, y up, height 1; already scaled by the Size slider
+ * uv    0..1 across the mask, y down. When the effect is turned: across a turned box around the mask
+ * p     centred, y up, the mask is 1 high; already turned, and scaled by the Size slider
  * t     seconds, already scaled by the Speed slider
  * edge  distance to the mask's edge as a share of its height, 0 at the edge
  *
@@ -15,7 +15,8 @@ import type { EffectId } from '../../../shared/content'
  * normal  which way it faces here: x right, y up, z towards the viewer
  * depth   0 at its farthest part, 1 at its nearest
  *
- * uRelief is how strongly the shape should show: 0 not at all, 1 as it is.
+ * uRoom is how wide and high the area that uv runs across is, in heights of the
+ * mask. uRelief is how strongly the shape should show: 0 not at all, 1 as it is.
  *
  * uColor is the chosen color. The result is multiplied by Intensity. Dark
  * areas stay truly black, because black is what a projector leaves unlit.
@@ -72,9 +73,9 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
     float beat = t * 0.7 + k * 0.37;
     float seed = floor(beat) * 17.0 + k * 41.0;
     float fade = exp(-fract(beat) * 4.0);
-    float path = (hash(vec2(seed, 3.0)) - 0.5) * uAspect * 0.7
+    float path = (hash(vec2(seed, 3.0)) - 0.5) * uRoom.x * 0.7
       + (fbm(vec2(uv.y * 4.0, seed)) - 0.5) * 0.9 + (noise(vec2(uv.y * 26.0, seed)) - 0.5) * 0.06;
-    float d = abs((uv.x - 0.5) * uAspect - path) / uSize;
+    float d = abs((uv.x - 0.5) * uRoom.x - path) / uSize;
     sum += (mix(uColor, vec3(1.0), 0.6) * 0.006 / (d + 0.003) + uColor * 0.02 / (d + 0.04)) * fade;
   }
   return sum;`,
@@ -184,7 +185,7 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   light: `
   vec3 at = vec3(p, depth * 0.35);
   // A smaller light still travels over the whole mask.
-  vec3 lamp = vec3(vec2(cos(t * 0.8) * uAspect * 0.45, sin(t * 1.1) * 0.4) / uSize, 0.6);
+  vec3 lamp = vec3(vec2(cos(t * 0.8) * 0.45, sin(t * 1.1) * 0.4) * uRoom / uSize, 0.6);
   vec3 way = lamp - at;
   float far = dot(way, way);
   vec3 l = normalize(way);

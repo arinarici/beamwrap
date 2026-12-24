@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidItem, moveItemTo, raiseLayer, rowsOf, showingAt } from '../src/shared/content'
+import { canTurn, isValidItem, moveItemTo, raiseLayer, rowsOf, showingAt } from '../src/shared/content'
 import type { Item, Transition } from '../src/shared/content'
 
 const item = (id: string, duration: number, transition: Transition = 'fade'): Item => ({
@@ -36,6 +36,19 @@ describe('sequence', () => {
     const text = { kind: 'text' as const, text: 'a', font: 'b', color: '#ffffff', size: 1, scroll: 'off' as const, speed: 1 }
     expect(isValidItem({ ...list[0], content: { ...text, turn: -90 } }, has)).toBe(true)
     expect(isValidItem({ ...list[0], content: { ...text, turn: 500 } }, has)).toBe(false)
+    expect(isValidItem({ ...list[0], content: { ...text, face: 'Futura-Bold', spacing: -10, side: 'left' } }, has)).toBe(true)
+    expect(isValidItem({ ...list[0], content: { ...text, spacing: NaN } }, has)).toBe(false)
+    expect(isValidItem({ ...list[0], content: { ...text, side: 'up' as never } }, has)).toBe(false)
+    const fire = { kind: 'effect' as const, effect: 'fire' as const, color: '#ffffff', speed: 1, intensity: 1, size: 1 }
+    expect(isValidItem({ ...list[0], content: { ...fire, turn: 90 } }, has)).toBe(true)
+    expect(isValidItem({ ...list[0], content: { ...fire, turn: 181 } }, has)).toBe(false)
+  })
+  it('turns every effect except the ones that go along the edge', () => {
+    const effect = { kind: 'effect' as const, effect: 'edge' as const, color: '#ffffff', speed: 1, intensity: 1, size: 1 }
+    expect(canTurn(effect)).toBe(false)
+    expect(canTurn({ ...effect, mix: 3 })).toBe(true)
+    expect(canTurn({ ...effect, effect: 'fire' })).toBe(true)
+    expect(canTurn({ kind: 'color', color: '#ffffff' })).toBe(false)
   })
 })
 

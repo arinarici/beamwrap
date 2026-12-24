@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { COLORS, FONTS, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
-import type { Content, Fit, Item, Scroll } from '../../../shared/content'
+import { COLORS, canTurn, isSurfaceEffect, reliefOf, rowsOf, turnOf, usesRelief } from '../../../shared/content'
+import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
 import { sourceOf } from '../../../shared/shader'
@@ -18,6 +18,7 @@ import {
 import type { Owner } from '../store'
 import { t } from '../strings'
 import { EffectTiles, newEffect } from './EffectTiles'
+import { FontFields } from './FontFields'
 import { Icon } from './Icon'
 import { MaskList } from './MaskList'
 import { Popover } from './Popover'
@@ -199,7 +200,7 @@ function Gallery({ adding, group, copy }: {
         </button>
         <button
           onClick={() =>
-            addItem({ kind: 'text', text: t.content.sample, font: FONTS[0], color: '#ffffff', size: 35, scroll: 'off', speed: 50 })
+            addItem({ kind: 'text', text: t.content.sample, font: 'Helvetica Neue', color: '#ffffff', size: 35, scroll: 'off', speed: 50 })
           }
         >
           <Icon name="text" />
@@ -254,6 +255,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         {slider('speed', c.speed)}
         {slider('intensity', c.intensity)}
         {slider('size', c.size)}
+        {canTurn(c) && turning}
         {slider('relief', reliefOf(c), isSurfaceEffect(c.effect) ? t.content.relief : t.content.follow)}
         {usesRelief(c) && <ReliefView maskId={maskId} />}
         <h2>{c.mix === undefined ? t.content.otherEffect : t.content.oneEffect}</h2>
@@ -286,6 +288,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
           {slider('speed', c.speed)}
           {slider('intensity', c.intensity)}
           {slider('size', c.size)}
+          {turning}
         </ShaderEditor>
         {slider('relief', c.relief, t.content.follow)}
         {usesRelief(c) && <ReliefView maskId={maskId} />}
@@ -293,7 +296,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         <EffectTiles
           current={c.shaderId}
           replaces={item.id}
-          onPick={(effect) => edit(null, { ...newEffect(effect), speed: c.speed, intensity: c.intensity, size: c.size })}
+          onPick={(effect) => edit(null, { ...newEffect(effect), speed: c.speed, intensity: c.intensity, size: c.size, turn: c.turn })}
           onPickShader={(shader) => putShader(shader, item.id)}
         />
       </>
@@ -308,16 +311,10 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
           value={c.text}
           onChange={(e) => edit('text', { text: e.target.value })}
         />
-        <label className="field">
-          <span>{t.content.font}</span>
-          <select value={c.font} onChange={(e) => edit(null, { font: e.target.value })}>
-            {FONTS.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-        </label>
+        <FontFields family={c.font} face={c.face} text={c.text} onChange={(font, face) => edit('font', { font, face })} />
         <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
         {slider('size', c.size)}
+        <Slider label={t.content.spacing} value={c.spacing ?? 0} min={-10} max={100} unit="%" onChange={(v) => edit('spacing', { spacing: v || undefined })} />
         <Choice<Scroll>
           label={t.content.scroll}
           options={['off', 'left', 'right']}
@@ -325,7 +322,17 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
           value={c.scroll}
           onChange={(scroll) => edit(null, { scroll })}
         />
-        {c.scroll !== 'off' && slider('speed', c.speed)}
+        {c.scroll !== 'off' ? (
+          slider('speed', c.speed)
+        ) : (
+          <Choice<Side>
+            label={t.content.side}
+            options={['left', 'middle', 'right']}
+            names={t.content.sides}
+            value={c.side ?? 'middle'}
+            onChange={(side) => edit(null, { side: side === 'middle' ? undefined : side })}
+          />
+        )}
         {turning}
         <p className="muted">{t.content.turnHint}</p>
       </>

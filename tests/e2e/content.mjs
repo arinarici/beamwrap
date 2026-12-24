@@ -66,11 +66,111 @@ await new Session().run(async (s) => {
   await page.locator('.tile', { hasText: 'Fire' }).click()
   s.ok('small effects still use the whole mask')
 
+  // The light in the lowest fifth of the mask against the highest one, and in the rightmost against the leftmost.
+  const balance = () =>
+    projector.locator('canvas').evaluate((c, [left, top, right, bottom]) => {
+      const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const light = (x, y, w, h) => ctx.getImageData(x, y, w, h).data.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0)
+      const width = right - left, height = bottom - top, w = Math.floor(width / 5), h = Math.floor(height / 5)
+      const share = (a, b) => a / (a + b)
+      return {
+        low: share(light(left, bottom - h, width, h), light(left, top, width, h)),
+        right: share(light(right - w, top, w, height), light(left, top, w, height))
+      }
+    }, whole)
+  const turnSlider = page.getByRole('slider', { name: 'Turn' })
+  const turnedTo = async (value) => {
+    await turnSlider.fill(value)
+    // Flames are never even, so take the middle of a few moments.
+    const seen = []
+    for (let i = 0; i < 5; i++) {
+      await projector.waitForTimeout(150)
+      seen.push(await balance())
+    }
+    const middle = (key) => seen.map((b) => b[key]).sort((a, b) => a - b)[2]
+    return { low: middle('low'), right: middle('right') }
+  }
+  const straight = await turnedTo('0')
+  const ways = [straight.low, 1 - (await turnedTo('90')).right, 1 - (await turnedTo('180')).low, (await turnedTo('-90')).right]
+  assert.ok(Math.min(...ways) > 0.75, `the fire does not turn with the slider: ${ways}`)
+  assert.equal((await items())[0].content.turn, -90)
+  await page.locator('.tile', { hasText: 'Sweep' }).click()
+  await page.waitForTimeout(100)
+  assert.equal((await items())[0].content.turn, -90, 'another effect lost the angle')
+  await page.locator('.tile', { hasText: 'Pulse' }).click()
+  await page.waitForTimeout(100)
+  assert.equal(await turnSlider.count(), 0, 'an effect that looks the same at any angle can be turned')
+  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.getByRole('button', { name: 'Make it straight' }).click()
+  await page.waitForTimeout(100)
+  assert.ok(!('turn' in (await items())[0].content))
+  s.ok('effects can be turned, and still start at the edge of the mask')
+
   await add('Next', 'Text')
   await page.getByRole('textbox', { name: 'Text' }).fill('MERHABA ĞÜŞİÖÇ')
   await page.keyboard.press('Space')
   await page.locator('input[type=color]').fill('#00ff00')
-  await page.getByRole('button', { name: 'Left', exact: true }).click()
+
+  // The width of the text, and how far its middle is from the middle of the mask, as shares of the mask's width.
+  const extent = () =>
+    projector.locator('canvas').evaluate((c, [left, , right]) => {
+      const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      let from = c.width, to = 0
+      for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 128) (from = Math.min(from, (i / 4) % c.width)), (to = Math.max(to, (i / 4) % c.width))
+      return { width: (to - from) / (right - left), off: ((from + to) / 2 - (left + right) / 2) / (right - left) }
+    }, whole)
+  const measured = async () => {
+    await projector.waitForTimeout(250)
+    return extent()
+  }
+  await size.fill('8')
+  const before = await measured()
+  assert.ok(Math.abs(before.off) < 0.01, `the text is not in the middle: ${before.off}`)
+  await page.getByRole('button', { name: 'Font: Helvetica Neue' }).click()
+  const fonts = page.getByRole('listbox', { name: 'Font' })
+  await fonts.getByRole('option', { name: 'Helvetica Neue', selected: true }).waitFor()
+  const count = await fonts.getByRole('option').count()
+  assert.ok(count > 100, `only ${count} fonts are listed`)
+  await page.getByRole('searchbox', { name: 'Find a font' }).fill('futu')
+  assert.equal(await fonts.getByRole('option').count(), 1)
+  await fonts.getByRole('option', { name: 'Futura' }).click()
+  const futura = await measured()
+  assert.ok(Math.abs(futura.width / before.width - 1) > 0.02, 'the projector does not show the new font')
+  assert.equal((await items())[1].content.face, 'Futura-Bold')
+  await page.getByRole('searchbox', { name: 'Find a font' }).fill('')
+  await page.waitForTimeout(100)
+  const [chosen, around] = await Promise.all([fonts.getByRole('option', { selected: true }).boundingBox(), fonts.boundingBox()])
+  assert.ok(chosen.y >= around.y && chosen.y + chosen.height <= around.y + around.height, 'the font in use is out of sight')
+  await page.screenshot({ path: `${shots}/18-fonts.png` })
+  await page.keyboard.press('ArrowDown')
+  await page.waitForTimeout(100)
+  const next = (await items())[1].content
+  assert.ok(next.font.localeCompare('Futura') > 0, `the arrow key went to ${next.font}`)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Escape')
+  assert.equal(await fonts.count(), 0)
+  await page.getByRole('combobox', { name: 'Style' }).selectOption('Condensed Medium')
+  const condensed = await measured()
+  assert.ok(condensed.width < futura.width * 0.8, `the condensed style is not narrower: ${condensed.width}, ${futura.width}`)
+  await page.getByRole('slider', { name: 'Letter spacing' }).fill('40')
+  const spaced = await measured()
+  assert.ok(spaced.width > condensed.width * 1.4 && Math.abs(spaced.off) < 0.01, JSON.stringify({ condensed, spaced }))
+  await page.getByRole('slider', { name: 'Letter spacing' }).fill('0')
+  const side = page.getByRole('group', { name: 'Side' })
+  await side.getByRole('button', { name: 'Left' }).click()
+  const onLeft = await measured()
+  await side.getByRole('button', { name: 'Right' }).click()
+  const onRight = await measured()
+  assert.ok(onLeft.off < -0.2 && Math.abs(onLeft.off + onRight.off) < 0.01, JSON.stringify({ onLeft, onRight }))
+  const { font, face, side: kept, ...rest } = (await items())[1].content
+  assert.deepEqual([font, face, kept, 'spacing' in rest], ['Futura', 'Futura-CondensedMedium', 'right', false])
+  s.ok(`text can use any of the ${count} fonts on this Mac, in all their styles, with room between the letters and on either side`)
+
+  await size.fill('35')
+  await page.getByRole('group', { name: 'Scroll' }).getByRole('button', { name: 'Left' }).click()
   await shows(GREEN, 'text', 0.01)
   assert.match((await items())[1].content.text, /ĞÜŞİÖÇ $/)
   const flat = await colorProportions(projector, GREEN)

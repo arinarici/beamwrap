@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
-import { BLUE, GREEN, OFFLINE, RED, Session, YELLOW, contentStage, shots } from './helpers.mjs'
+import { BLUE, GREEN, OFFLINE, RED, YELLOW, Session, colorProportions, contentStage, shots } from './helpers.mjs'
 
 const CURTAIN = `Here you go:
 
@@ -150,6 +150,13 @@ await new Session().run(async (s) => {
   await near(BLUE, half, 'the sliders when they are put back')
   const [{ content }] = await items()
   assert.deepEqual([content.kind, content.color, content.values], ['shader', '#0000ff', {}])
+  // The left half of the mask, then the upper half.
+  assert.ok(Math.abs((await colorProportions(projector, BLUE)) - 0.8) < 0.03)
+  await page.getByRole('slider', { name: 'Turn' }).fill('90')
+  await projector.waitForTimeout(150)
+  await near(BLUE, half, 'the turned effect')
+  const turned = await colorProportions(projector, BLUE)
+  assert.ok(Math.abs(turned - 3.2) < 0.1, `the turned half is ${turned} times as wide as high`)
   s.ok('pasted code runs on the projector, with sliders and switches of its own')
 
   await page.getByRole('button', { name: 'Remove Curtain' }).click()
@@ -236,7 +243,7 @@ await new Session().run(async (s) => {
   s.ok('the picture comes back after a graphics fault')
 
   const file = await s.save()
-  assert.equal(file.version, 8)
+  assert.equal(file.version, 9)
   assert.deepEqual(Object.values(file.shaders).map((x) => x.name), ['Curtain'], 'only what is used goes into the project')
 
   // Deleting one leaves the projects that show it alone.

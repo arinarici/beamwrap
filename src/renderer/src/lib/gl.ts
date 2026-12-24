@@ -3,7 +3,7 @@ import type { Content, EffectId } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
 import type { DistanceField } from '../../../shared/mask'
-import { direction, pictureBox, textBox } from '../../../shared/place'
+import { direction, pictureBox, textBox, turnedRoom } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { SINK, sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
@@ -111,12 +111,12 @@ uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift;
-uniform vec2 uTurn;
+uniform vec2 uTurn, uSpin, uRoom;
 uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
-// The object's shape at this spot: which way it faces (x right, y up, z out), and how near it is.
+// The object's shape at this spot: which way it faces (x right, y up, z out), and how near it is. Turns with the effect.
 vec3 normal = vec3(0.0, 0.0, 1.0);
 float depth = 0.5;
 
@@ -150,6 +150,8 @@ vec2 inPicture(vec2 uv) {
   vec2 d = (uv - uBox.xy) * vec2(uAspect, 1.0);
   return vec2(dot(d, uTurn), dot(d, vec2(-uTurn.y, uTurn.x))) / (uBox.zw * vec2(uAspect, 1.0)) + 0.5;
 }
+// A direction as a turned effect sees it, with y down.
+vec2 turned(vec2 d) { return vec2(dot(d, uSpin), dot(d, vec2(-uSpin.y, uSpin.x))); }
 vec3 effect(vec2 uv, vec2 p, float t, float edge);
 
 void main() {
@@ -173,10 +175,12 @@ ${bends ? `  at += vec2(${SINK}) * shape.w * sqrt(uRelief * 0.5) / vec2(textureS
   float arrived = uWipe ? 1.0 - smoothstep(front - 0.08, front, uv.x) : uReveal;
   a *= uLeaving ? 1.0 - arrived : arrived;
 ${skip ? '  if (a <= 0.0) discard;' : ''}
-  vec2 p = (uv - 0.5) * vec2(uAspect, -1.0) / uSize;
-  normal = normalize(vec3(shape.xy * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
+  vec2 d = turned((uv - 0.5) * vec2(uAspect, 1.0));
+  vec2 p = d * vec2(1.0, -1.0) / uSize;
+  vec2 lean = turned(shape.xy * vec2(1.0, -1.0)) * vec2(1.0, -1.0);
+  normal = normalize(vec3(lean * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
   depth = shape.z;
-  vec3 color = effect(uv, p, uTime, edge);
+  vec3 color = effect(d / uRoom + 0.5, p, uTime, edge);
   if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
   if (uTint) {
     float lit = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
@@ -667,6 +671,10 @@ export class SceneRenderer {
     gl.uniform1f(at('uSize'), effect ? 2 ** ((effect.size - 50) / 25) : 1)
     gl.uniformMatrix3fv(at('uFrame'), true, frame)
     gl.uniform1f(at('uAspect'), aspect)
+    // Text and pictures turn inside a box of their own.
+    const spin = effect ? turnOf(effect) : 0
+    gl.uniform2f(at('uSpin'), ...direction(spin))
+    gl.uniform2f(at('uRoom'), ...turnedRoom(spin, aspect))
     gl.uniform1f(at('uPhotoToFrame'), mask ? 1 / mask.height : 0)
     if (mask) this.maskBox(at, mask.photo, mask.source)
     gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)

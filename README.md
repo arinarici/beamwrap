@@ -27,6 +27,10 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
 | --- | --- |
 | ![Contour lines on a guitar, with its depth map](docs/screenshots/10-surface.png) | ![Contour lines on the projector](docs/screenshots/11-projector-surface.png) |
 
+| Write in any font on your Mac |
+| --- |
+| ![Text on the wall, with the list of fonts next to it](docs/screenshots/18-fonts.png) |
+
 | Make effects of your own | Change them with sliders |
 | --- | --- |
 | ![Code from an AI, pasted and running](docs/screenshots/16-own-effect.png) | ![An own effect on a mask, with the sliders found in its code](docs/screenshots/17-own-sliders.png) |
@@ -65,7 +69,11 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    surface's perspective by itself.
    - *Move, resize and turn.* Drag an image or video in the preview to move it, drag a corner or
      scroll to resize it, drag the round handle to turn it. It snaps to the middle and the edges of the
-     mask, and to quarter turns. Text can be turned too. *Turn* in the panel does it in small steps.
+     mask, and to quarter turns. Text can be turned too. *Turn* in the panel does it in small steps, for
+     effects as well: fire can come from the side, waves can run upwards.
+   - *Text.* Type it, then pick any font on this Mac from a list that shows your own words in each one;
+     the arrow keys go through them while you watch the wall. *Style* has the font's light, bold, italic or
+     condensed versions. Set the size, the room between the letters and the side it stands on, or let it scroll.
    - *Several at once.* *On top* adds a row that shows at the same time, in front of the others. Drop
      several files on the right half of the window and they lie side by side.
    - *One after another.* *Next* adds an item that plays after the others in its row. On the timeline,
@@ -123,8 +131,8 @@ an effect with sliders:
    If the code has a mistake, *Copy this for the AI* tells the AI what to fix.
 3. Give it a name and add it.
 
-Every effect gets *Speed*, *Intensity*, *Size* and *Follow the surface*, like the built-in ones, and a color
-of your choice. Numbers, switches and colors in the code become controls of their own.
+Every effect gets *Speed*, *Intensity*, *Size*, *Turn* and *Follow the surface*, like the built-in ones, and a
+color of your choice. Numbers, switches and colors in the code become controls of their own.
 
 Code from elsewhere works too: Shadertoy, three.js (`ShaderMaterial`), ISF and plain GLSL. Paste it, drop a
 `.glsl`, `.frag` or `.fs` file onto the window, or press Cmd+V. Two things do not carry over: shaders that
@@ -195,7 +203,7 @@ npm run dev
   bend grid), `align.ts` (which masks move together), `group.ts` (which masks show the same),
   `shape.ts` (pen outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
   field), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
-  in its mask), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
+  in its mask), `fonts.ts` (font families and their styles), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
   `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing

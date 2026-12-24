@@ -39,10 +39,11 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null
  * Version 5 had no `follows` on masks, nor `turn` on pictures and text.
  * Version 6 had no `groups`, nor `group` on masks.
  * Version 7 had no `shaders`.
+ * Version 8 had no `turn` on effects, nor `face`, `spacing` or `side` on text.
  */
 interface ProjectFile {
   app: 'projection-mapper'
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   photo: { name: string; data: string } | null
   masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group'> &
     Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group'>> & { auto: string; edits: string })[]
@@ -81,7 +82,7 @@ export async function serialize(doc: Doc): Promise<string> {
   const ids = used(doc)
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 8,
+    version: 9,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -145,7 +146,7 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
   if (!file.shared) throw new Error('No alignment')
