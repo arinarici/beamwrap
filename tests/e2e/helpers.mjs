@@ -100,21 +100,21 @@ export class Session {
   }
 
   /** Drops files on the window, or only drags them over it. `x` is a share of the window's width. */
-  async dropFiles(paths, { x = 0.25, type = 'drop' } = {}) {
+  async dropFiles(paths, { x = 0.25, type = 'drop', on = '.app' } = {}) {
     await this.page.evaluate(() =>
       document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'e2e', multiple: true }))
     )
     await this.page.locator('#e2e').setInputFiles(paths)
     await this.page.evaluate(
-      ({ x, type }) => {
+      ({ x, type, on }) => {
         const input = document.querySelector('#e2e')
         const dataTransfer = new DataTransfer()
         for (const f of input.files) dataTransfer.items.add(f)
         const init = { bubbles: true, cancelable: true, clientX: x * innerWidth, clientY: 300, dataTransfer }
-        document.querySelector('.app').dispatchEvent(new DragEvent(type, init))
+        document.querySelector(on).dispatchEvent(new DragEvent(type, init))
         input.remove()
       },
-      { x, type }
+      { x, type, on }
     )
   }
 

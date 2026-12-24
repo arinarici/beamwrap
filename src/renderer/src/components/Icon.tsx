@@ -32,7 +32,7 @@ const PATHS = {
   code: 'm8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
   group: 'M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z',
   shuffle: 'M3 7h4l10 10h4m-3-3 3 3-3 3M3 17h4l3-3m4-4 3-3h4m-3-3 3 3-3 3',
-  sparkle: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2 2-7Z',
+  import: 'M12 4v11m-5-5 5 5 5-5M4 20h16',
   photo: 'M4 5h16v14H4V5Zm0 11 5-5 4 4 3-3 4 4M15 9h.01'
 }
 

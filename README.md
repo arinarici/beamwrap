@@ -90,9 +90,10 @@ Outlining every book on a shelf by hand takes long. An AI that can look at pictu
 the app takes its answer as an SVG:
 
 1. Mask the whole shelf roughly and align that one mask.
-2. *Outlines from an AI…* gives you the photo with a ruler on it and a ready-made request. Paste both
-   into the AI of your choice, then paste its answer back. Or drop any `.svg` file onto the window, or
-   paste one with Cmd+V. A drawing made on the photo in Illustrator, Figma or Inkscape works as well.
+2. In *Mask*, click *Import SVG…*. If you have the file, choose it or drop it there. If not, the same
+   window gives you the photo with a ruler on it and a ready-made request: paste both into the AI of your
+   choice, then paste its answer back. A drawing made on the photo in Illustrator, Figma or Inkscape works
+   as well. You can also drop an `.svg` file straight onto the app, or paste one with Cmd+V.
 3. Every outline becomes a mask with the name it has in the drawing, and every layer or group becomes a
    group. They move with the mask they lie on, so nothing has to be aligned again. That first mask is
    hidden, as it would cover them, and still moves them all.

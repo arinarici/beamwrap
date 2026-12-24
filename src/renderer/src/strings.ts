@@ -91,9 +91,13 @@ const en = {
     remove: 'Delete all of these masks'
   },
   svg: {
-    button: 'Outlines from an AI…',
-    title: 'Let an AI draw the outlines',
-    intro:
+    button: 'Import SVG…',
+    title: 'Import SVG',
+    intro: 'Makes a mask from every outline in the file. It has to be drawn over this photo.',
+    chooseFile: 'Choose SVG file…',
+    orDrop: 'or drop it here',
+    askTitle: 'No SVG yet? Let an AI draw one',
+    askIntro:
       'For many objects at once, such as the books on a shelf. Use any AI that can look at pictures. Your photo goes only where you paste it.',
     givePhoto: 'Give the AI your photo',
     ruler: 'It has a ruler of pixel numbers on it, which helps the AI to aim.',
@@ -110,7 +114,6 @@ const en = {
     make: (n: number): string => (n === 1 ? 'Make 1 mask' : `Make ${n} masks`),
     makeNone: 'Make masks',
     noneYet: 'There are no outlines in this text. It has to contain an SVG.',
-    chooseFile: 'Choose SVG file…',
     close: 'Close',
     drop: 'Drop to make masks from these outlines',
     /** What the AI is asked. */

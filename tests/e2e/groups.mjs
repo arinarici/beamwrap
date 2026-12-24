@@ -1,6 +1,6 @@
 // Many masks at once: outlines from an SVG, groups, mixed effects, and one picture across a whole group.
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OFFLINE, Session, contentStage, shots } from './helpers.mjs'
 
@@ -137,7 +137,40 @@ await new Session().run(async (s) => {
       window.copied.push(type.startsWith('image') ? { type, width: (await createImageBitmap(blob)).width } : { type, text: await blob.text() })
     }
   })
-  await button('Outlines from an AI…').click()
+  const importer = p.locator('.outlines-dialog')
+  const importFile = async (bring) => {
+    await button('Import SVG…').click()
+    await bring(join(s.work, 'Empty.svg'))
+    assert.match(await importer.getByRole('alert').innerText(), /no outlines/)
+    const before = (await s.save()).masks.length
+    await bring(file)
+    await importer.waitFor({ state: 'detached' })
+    await settle()
+    assert.equal((await s.save()).masks.length, before + 12)
+    await s.menu('Undo')
+    await settle()
+  }
+  await importFile(async (path) => {
+    const chooser = p.waitForEvent('filechooser')
+    await button('Choose SVG file…').click()
+    await (await chooser).setFiles(path)
+  })
+  await importFile(async (path) => {
+    await s.dropFiles([path], { type: 'dragover', on: '.outlines-dialog' })
+    await p.locator('.drop-file.over').waitFor()
+    assert.equal(await p.locator('.drop-overlay').count(), 0, 'the window reacts behind the dialog')
+    await s.dropFiles([path], { on: '.outlines-dialog' })
+  })
+  s.ok('Import SVG takes a chosen file or one dropped on it, and says when it has no outlines')
+
+  await button('Import SVG…').click()
+  const textDrag = await importer.evaluate((dialog) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData('text/plain', 'every cup')
+    return dialog.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
+  })
+  await settle()
+  assert.ok(textDrag && !(await p.locator('.drop-file.over').count()), 'dragged text is taken for a file')
   await button('Copy photo').click()
   await button('Copied ✓').waitFor()
   await p.getByRole('textbox', { name: 'What to outline' }).fill('every cup')
@@ -149,11 +182,9 @@ await new Session().run(async (s) => {
   const ruler = join(s.work, 'Ruler.jpg')
   await s.app.evaluate(({ dialog }, filePath) => void (dialog.showSaveDialog = async () => ({ canceled: false, filePath })), ruler)
   await button('Save photo…').click()
-  await settle()
+  for (let i = 0; i < 200 && !(existsSync(ruler) && statSync(ruler).size); i++) await p.waitForTimeout(50)
   assert.deepEqual([...readFileSync(ruler).subarray(0, 2)], [0xff, 0xd8])
   await s.dialogs(ruler)
-  await p.locator('.outlines-dialog input[type=file]').setInputFiles(join(s.work, 'Empty.svg'))
-  assert.match(await p.locator('.outlines-dialog [role=alert]').innerText(), /no outlines/)
   const answer = p.getByRole('textbox', { name: 'Paste the answer here' })
   await answer.fill('Sorry, I cannot see any cups.')
   assert.match(await p.locator('.outlines-dialog [role=status]').innerText(), /no outlines/)

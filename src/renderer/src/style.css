@@ -17,9 +17,9 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { overflow: hidden; user-select: none; -webkit-user-select: none; }
-h1, h2, p, ul { margin: 0; padding: 0; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
 h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
-h2 { font-size: 15px; font-weight: 650; }
+h2, h3 { font-size: 15px; font-weight: 650; }
 .muted, .hint { color: var(--muted); }
 .muted { font-size: 13px; }
 
@@ -285,6 +285,13 @@ kbd { margin: 0 8px; font: inherit; font-size: 12px; color: var(--muted); }
   border-radius: 50%; background: var(--raised); font-weight: 700; font-size: 14px;
 }
 .big-dialog textarea { font: 13px/1.4 Menlo, monospace; user-select: text; -webkit-user-select: text; }
+.drop-file {
+  margin-top: 18px; padding: 18px; display: flex; align-items: center; justify-content: center; gap: 16px;
+  border: 2px dashed var(--line); border-radius: 14px;
+}
+.drop-file button { min-height: 50px; padding: 0 22px; }
+.drop-file.over { border-color: var(--accent); background: rgb(255 181 46 / 0.08); }
+.ask-title { margin: 26px 0 6px; padding-top: 22px; border-top: 1px solid var(--line); font-size: 17px; }
 .problem { margin-top: 18px; padding: 12px 16px; border-radius: 10px; background: #3a2226; border: 1px solid #7a3a42; }
 .buttons { display: flex; gap: 10px; }
 .buttons button { min-height: 44px; flex: 1; }

@@ -321,7 +321,7 @@ function MaskPanel(): React.JSX.Element {
                 setAsking(true)
               }}
             >
-              <Icon name="sparkle" />
+              <Icon name="import" />
               {t.svg.button}
             </button>
             {doc.masks.length > 1 && (
