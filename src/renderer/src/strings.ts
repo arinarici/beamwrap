@@ -196,6 +196,8 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     play: 'Play all',
     outlines: 'Outlines',
     outlinesHint: 'Show where the masks are. Only here, not on the projector.',
+    dark: 'Dark parts',
+    darks: { black: 'Stay black', through: 'See-through' },
     seconds: (n: number): string => `${n} s`,
     mix: 'A different effect on each',
     mixed: 'Mixed effects',

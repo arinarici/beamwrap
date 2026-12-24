@@ -44,13 +44,14 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null
  * Version 9 had no `x` and `y` on text.
  * Version 10 had no text that scrolls up or down.
  * Version 11 had no `relief` and `shade` on images and videos.
+ * Version 12 had no `through` on masks.
  */
 interface ProjectFile {
   app: 'projection-mapper'
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13
   photo: { name: string; data: string } | null
-  masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group'> &
-    Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group'>> & { auto: string; edits: string })[]
+  masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'> &
+    Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'>> & { auto: string; edits: string })[]
   groups?: Group[]
   images?: Record<string, { name: string; data: string }>
   shaders?: Record<string, Shader>
@@ -86,7 +87,7 @@ export async function serialize(doc: Doc): Promise<string> {
   const ids = used(doc)
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 12,
+    version: 13,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -150,7 +151,7 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
   if (!file.shared) throw new Error('No alignment')
@@ -180,8 +181,9 @@ export async function deserialize(text: string): Promise<Doc> {
     return unpacked.get(text)!
   }
   const masks = await Promise.all(
-    file.masks.map(async ({ auto, edits, shapes = [], items: saved = [], part = null, follows = null, group = null, ...info }): Promise<Mask> => {
+    file.masks.map(async ({ auto, edits, shapes = [], items: saved = [], part = null, follows = null, group = null, through = false, ...info }): Promise<Mask> => {
       checkSurface(info.own)
+      if (typeof through !== 'boolean') throw new Error('Bad mask')
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
       checkShapes(shapes)
       for (let p = part; p; p = p.parent) if (p.outline) checkShapes([p.outline])
@@ -196,7 +198,7 @@ export async function deserialize(text: string): Promise<Doc> {
       }
       if (layers.auto.length !== width * height || layers.edits.length !== width * height) throw new Error('Bad mask')
       const recovered = file.version === 1 ? recoverShape(layers) : null
-      if (!recovered) return { ...info, follows, group, shapes, items, part, layers }
+      if (!recovered) return { ...info, follows, group, shapes, items, part, through, layers }
       return {
         ...info,
         follows,
@@ -204,6 +206,7 @@ export async function deserialize(text: string): Promise<Doc> {
         shapes: [recovered],
         items,
         part,
+        through,
         layers: {
           ...layers,
           shapes: fillShapes([recovered], width, height),

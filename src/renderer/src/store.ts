@@ -360,6 +360,7 @@ function newMask(photo: Size, name: string, color: string): Mask {
     group: null,
     items: [],
     part: null,
+    through: false,
     layers: emptyLayers(photo.width, photo.height)
   }
 }

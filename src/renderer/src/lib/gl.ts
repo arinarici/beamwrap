@@ -704,7 +704,7 @@ export class SceneRenderer {
     gl.uniform1f(at('uReveal'), mix.reveal)
     gl.uniform1i(at('uWipe'), mix.wipe ? 1 : 0)
     gl.uniform1i(at('uLeaving'), mix.leaving ? 1 : 0)
-    gl.uniform1i(at('uSeeThrough'), effect && item.seeThrough ? 1 : 0)
+    gl.uniform1i(at('uSeeThrough'), item.seeThrough ? 1 : 0)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, mask?.texture ?? this.blank)
     this.triangles()

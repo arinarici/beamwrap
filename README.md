@@ -59,7 +59,8 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    The mask at the top of the list is in front of the others, and covers them where they overlap. Drag a mask
    or a group up or down to change that. The copy button puts a copy right in front, with the same shape and
    content, and the copy moves with the original when you align it. Shrink its edge and give it another effect,
-   and the one behind shows around it. To blend two effects in one mask, use *On top* in *Content* instead.
+   and the one behind shows around it. To blend them, set *Dark parts* to *See-through* in *Content*: the masks
+   behind then show wherever the one in front is dark, such as waves between flashes of lightning.
 
    *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together;
    see [Many objects at once](#many-objects-at-once).

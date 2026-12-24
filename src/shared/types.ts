@@ -41,6 +41,8 @@ export interface MaskInfo extends Aligned, Member {
   /** Drawn outlines, kept as points so they can be edited later. */
   shapes: Shape[]
   part: Part | null
+  /** Whether the masks behind show through the dark parts of what this one shows. */
+  through: boolean
 }
 
 /** Here `items` is all it shows: its own content or its group's. Empty shows the mask's color. */

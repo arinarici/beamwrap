@@ -35,7 +35,8 @@ export function projectorItems(scene: Scene, now: number): DrawItem[] {
         if (!showing) continue
         const draw = (item: Item, local: number): ContentDraw => ({
           kind: 'content', maskId: m.id, itemId: item.id, surface, grow: m.grow, feather: m.feather, frame,
-          content: item.content, local, seeThrough: i > 0
+          // On top of something else in the same mask, effects always are.
+          content: item.content, local, seeThrough: m.through || (i > 0 && (item.content.kind === 'effect' || item.content.kind === 'shader'))
         })
         const to = draw(showing.item, showing.local)
         if (!showing.from) items.push(to)

@@ -12,7 +12,7 @@ import { keepShader, paramLabel } from '../lib/shaders'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
-  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, pickGroup, pickMask, placeItem, playAll, putShader,
+  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, patchMasks, pickGroup, pickMask, placeItem, playAll, putShader,
   set, splitMask, toggleOutlines, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
@@ -92,6 +92,8 @@ function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
   const group = isGroup(owner) ? owner : null
   const mask = isGroup(owner) ? null : owner
   const like = mask && shownGroup(mask, doc.groups)
+  const masks = group ? membersOf(group.id, doc.masks) : mask ? [mask] : []
+  const isInFront = doc.masks.slice(0, doc.masks.indexOf(masks[0])).some((m) => m.visible)
   /** The group this mask could go back to showing. */
   const left = mask && mask.items.length > 0 ? doc.groups.find((g) => g.id === mask.group && g.items.length) : undefined
   return (
@@ -107,6 +109,17 @@ function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
           </section>
         )}
         {group && <GroupOptions group={group} />}
+        {isInFront && adding === null && (like || owner.items.length > 0) && (
+          <section className="group">
+            <Choice<'black' | 'through'>
+              label={t.content.dark}
+              options={['black', 'through']}
+              names={t.content.darks}
+              value={masks.every((m) => m.through) ? 'through' : 'black'}
+              onChange={(v) => patchMasks(masks.map((m) => m.id), null, { through: v === 'through' })}
+            />
+          </section>
+        )}
         {like && mask && adding === null ? (
           <section className="group">
             <p>{t.content.likeGroup(like.name)}</p>
