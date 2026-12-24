@@ -152,6 +152,7 @@ function MovesWith({ masks, name }: { masks: Mask[]; name: string }): React.JSX.
       options={[
         { label: t.align.withAll, icon: 'together', pressed: lead === null, onPick: () => alignWith(ids, null) },
         ...all
+          .toReversed()
           .filter((o) => o.own && !ids.includes(o.id))
           .map((o) => ({
             label: t.align.withMask(o.name), icon: 'link' as const, pressed: lead === o, onPick: () => alignWith(ids, o.id)

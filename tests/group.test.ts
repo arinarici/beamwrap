@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EFFECTS, isSurfaceEffect, isValidItem, mixAt } from '../src/shared/content'
 import type { Content, Item } from '../src/shared/content'
-import { inGroup, shownItems, tidyGroups } from '../src/shared/group'
+import { blocksOf, inGroup, restack, shownItems, tidyGroups } from '../src/shared/group'
 import type { Group, Member } from '../src/shared/group'
 
 const effect = (more = {}): Content => ({ kind: 'effect', effect: 'waves', color: '#35c8ff', speed: 70, intensity: 60, size: 20, ...more })
@@ -52,9 +52,41 @@ describe('groups', () => {
     expect(next.masks[0].items.length).toBe(1)
     expect(tidyGroups(next)).toBe(next)
   })
+  it('keep their masks together, where the front one of them is', () => {
+    const doc = { masks: [mask('a', 'g'), mask('b', null), mask('c', 'g'), mask('d', null)], groups: [group('g')] }
+    expect(tidyGroups(doc).masks.map((m) => m.id)).toEqual(['b', 'a', 'c', 'd'])
+    expect(tidyGroups(doc).groups).toEqual(doc.groups)
+  })
   it('are checked when read from a file', () => {
     const ok = (content: Content): boolean => isValidItem(item('a', content), () => true)
     expect(ok(effect({ mix: 12 }))).toBe(true)
     expect(ok(effect({ mix: 'x' }))).toBe(false)
+  })
+})
+
+describe('the order of masks', () => {
+  // From the back to the front.
+  const masks = [mask('a', null), mask('b', 'g'), mask('c', 'g'), mask('d', 'g'), mask('e', null)]
+  const after = (ids: string[], place: number): string => restack(masks, ids, place).map((m) => m.id).join('')
+  it('is listed from the front, with groups as one', () => {
+    expect(blocksOf(masks).map((b) => b.map((m) => m.id).join(''))).toEqual(['e', 'dcb', 'a'])
+  })
+  it('changes for a mask, or a whole group', () => {
+    expect(after(['a'], 0)).toBe('bcdea')
+    expect(after(['a'], 1)).toBe('bcdae')
+    expect(after(['e'], 99)).toBe('eabcd')
+    expect(after(['b', 'c', 'd'], 0)).toBe('aebcd')
+    expect(after(['b', 'c', 'd'], 2)).toBe('bcdae')
+  })
+  it('changes inside a group without anything leaving it', () => {
+    expect(after(['b'], 0)).toBe('acdbe')
+    expect(after(['d'], 9)).toBe('adbce')
+    expect(after(['c'], -1)).toBe('abdce')
+  })
+  it('stays the same list when nothing moves', () => {
+    expect(restack(masks, ['e'], -1)).toBe(masks)
+    expect(restack(masks, ['c'], 1)).toBe(masks)
+    expect(restack(masks, ['b', 'c', 'd'], 1)).toBe(masks)
+    expect(restack(masks, ['gone'], 0)).toBe(masks)
   })
 })

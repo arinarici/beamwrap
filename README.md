@@ -56,6 +56,11 @@ corners until the light lands on it. Everything runs on your Mac, with no accoun
    it, the round handle to turn it.
    *Done* or Esc hides the points again; double-click a shape to bring them back.
 
+   The mask at the top of the list is in front of the others, and covers them where they overlap. Drag a mask
+   or a group up or down to change that. The copy button puts a copy right in front, with the same shape and
+   content, and the copy moves with the original when you align it. Shrink its edge and give it another effect,
+   and the one behind shows around it. To blend two effects in one mask, use *On top* in *Content* instead.
+
    *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together;
    see [Many objects at once](#many-objects-at-once).
 4. **Align.** Press *Start projecting*. Points 1 to 4 sit on the corners of your mask: drag each one
@@ -172,6 +177,7 @@ same on another Mac; *Keep in My effects* adds them to the list there.
 | Arrow keys, on content | Nudge the selected image or video (Shift: 10 times as far) |
 | Delete, on content | Remove the selected item |
 | Option-arrow, on the timeline | Move the item earlier or later |
+| Option-up, Option-down, in the list of masks | Move the mask or group one place forward or back |
 | Option-drag a curve handle | Move it without the opposite one |
 | Esc on the projector | Stop projecting |
 | Cmd+Z / Shift+Cmd+Z | Undo / redo |

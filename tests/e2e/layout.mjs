@@ -99,7 +99,9 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Split this mask' }).click()
   await page.getByRole('menuitemradio', { name: 'Four' }).click()
   await page.waitForTimeout(300)
-  const parts = (await s.save()).masks
+  // The file has the masks from the back to the front, the list the other way round.
+  const parts = (await s.save()).masks.toReversed()
+  assert.deepEqual(await page.locator('.mask-list li').allInnerTexts(), ['Mask 1.1', 'Mask 1.2', 'Mask 1.3', 'Mask 1.4'])
   assert.deepEqual(parts.map((m) => m.items.length), [3, 0, 0, 0])
   await page.getByRole('heading', { name: 'Mask 1.2 shows' }).waitFor()
   assert.ok(parts.every((m) => m.shapes[0].points.length === 4))
@@ -121,7 +123,7 @@ await new Session().run(async (s) => {
     await page.getByRole('button', { name: 'Split this mask' }).click()
     await page.getByRole('menuitemradio', { name: `Merge back into ${into}`, exact: true }).click()
     await page.waitForTimeout(300)
-    return (await s.save()).masks
+    return (await s.save()).masks.toReversed()
   }
   const four = await mergeBack('Mask 1.4')
   assert.deepEqual(four.map((m) => m.name), ['Mask 1.1', 'Mask 1.2', 'Mask 1.3', 'Mask 1.4'])
@@ -140,7 +142,7 @@ await new Session().run(async (s) => {
   await s.dropFiles([red], { x: 0.2 })
   await clips.nth(1).waitFor()
   const dropped = await s.save()
-  assert.deepEqual(dropped.masks[3].items.map((i) => [i.content.kind, i.layer]), [['video', 0], ['image', 0]])
+  assert.deepEqual(dropped.masks[0].items.map((i) => [i.content.kind, i.layer]), [['video', 0], ['image', 0]])
   assert.equal(dropped.photo.name, 'Guitar')
   s.ok('a dropped picture becomes content and leaves the wall photo alone')
 

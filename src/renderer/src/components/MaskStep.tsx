@@ -8,7 +8,7 @@ import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
 import type { Mask } from '../lib/project'
 import {
-  addMask, chooseMasks, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, editLayers, finishChoice, goTo, mergeMasks,
+  addMask, chooseMasks, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, duplicateMasks, editLayers, finishChoice, goTo, mergeMasks,
   patchGroup, patchMask, patchMasks, removeMasks, selectGroup, selectMask, set, setGuess, toggleChoice, ungroup, useStore, warmUp
 } from '../store'
 import type { Form, Tool } from '../store'
@@ -256,6 +256,9 @@ function MaskPanel(): React.JSX.Element {
                 >
                   <Icon name={visible ? 'eye' : 'eyeOff'} />
                 </button>
+                <button className="icon-button" aria-label={words.duplicate} title={words.duplicate} onClick={() => duplicateMasks(ids, g)}>
+                  <Icon name="copy" />
+                </button>
                 <button className="icon-button" aria-label={words.remove} title={words.remove} onClick={() => removeMasks(ids)}>
                   <Icon name="trash" />
                 </button>
@@ -263,6 +266,7 @@ function MaskPanel(): React.JSX.Element {
             )
           }}
         </MaskList>
+        {!choosing && doc.masks.length > 1 && <p className="muted">{t.mask.order}</p>}
         {choosing ? (
           <div className="stacked">
             <button className="wide primary" disabled={choosing.ids.length < 2} onClick={finishChoice}>
@@ -397,6 +401,7 @@ function MaskPanel(): React.JSX.Element {
                 label={t.mask.mergeHint}
                 className="wide"
                 options={doc.masks
+                  .toReversed()
                   .filter((m) => m !== active)
                   .map((m) => ({ label: m.name, icon: 'merge', onPick: () => mergeMasks(active.id, m.id) }))}
               >

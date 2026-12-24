@@ -58,6 +58,9 @@ const en = {
     hide: 'Hide mask',
     show: 'Show mask',
     remove: 'Delete mask',
+    duplicate: 'Duplicate mask',
+    copy: (name: string, n: number): string => `${name.replace(/ copy( \d+)?$/, '')} copy${n > 1 ? ` ${n}` : ''}`,
+    order: 'The top one is in front. Drag to change that.',
     rename: 'Mask name',
     color: 'Color',
     brushSize: 'Brush size',
@@ -95,7 +98,8 @@ const en = {
     close: (name: string): string => `Fold ${name}`,
     hide: 'Hide all of these masks',
     show: 'Show all of these masks',
-    remove: 'Delete all of these masks'
+    remove: 'Delete all of these masks',
+    duplicate: 'Duplicate this group'
   },
   svg: {
     button: 'Import SVG…',

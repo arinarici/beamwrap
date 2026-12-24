@@ -163,6 +163,11 @@ button.tool.active { background: var(--accent); color: var(--accent-text); }
 .mask-name { flex: 1; min-width: 0; min-height: 46px; justify-content: flex-start; background: none; padding: 0 12px; overflow: hidden; text-align: left; }
 .mask-name i { width: 16px; height: 16px; border-radius: 5px; flex: none; }
 .mask-name small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mask-list.movable .mask-name { cursor: grab; touch-action: none; }
+.panel-scroll > .mask-list + .muted { margin-bottom: 10px; }
+.mask-list li.dragged { opacity: 0.7; }
+.mask-list li.dragged .mask-name { cursor: grabbing; }
+.mask-list li > .icon-button:not(.fold) { width: 36px; }
 .mask-list li.inside { margin-left: 22px; }
 .mask-list li.unseen .mask-name { opacity: 0.5; }
 .mask-list .fold { width: 34px; margin-right: -10px; }

@@ -20,6 +20,7 @@ export type Mask = MaskInfo & { layers: MaskLayers }
 /** What undo, save and autosave cover. */
 export interface Doc {
   photo: Photo | null
+  /** From the back to the front. Lists of masks show the front one first. */
   masks: Mask[]
   groups: Group[]
   shared: Surface | null

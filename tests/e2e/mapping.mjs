@@ -345,7 +345,7 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Split this mask' }).click()
   await page.getByRole('menuitemradio', { name: 'Two side by side' }).click()
   await page.waitForTimeout(200)
-  const [, left, right, onBox] = (await s.save()).masks
+  const [, right, left, onBox] = (await s.save()).masks
   assert.deepEqual([left.name, right.name, onBox.name], ['Mask 2.1', 'Mask 2.2', 'Mask 3'])
   assert.ok(left.own && !right.own && !onBox.own)
   assert.deepEqual([right.follows, onBox.follows], [left.id, left.id])
@@ -414,7 +414,7 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Brush' }).click()
   await s.dragPhoto([1450, 300], [1520, 400])
   const before = (await s.save()).shared
-  await page.getByRole('button', { name: 'Delete mask' }).nth(3).click()
+  await page.getByRole('button', { name: 'Delete mask' }).first().click()
   await page.waitForTimeout(100)
   const after = (await s.save()).shared
   const farRight = ({ src }) => Math.max(...src.map((p) => p.x))

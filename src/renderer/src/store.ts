@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { leaderOf, relink, surfaceOf } from '../../shared/align'
 import { COLORS, MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, ownContent, raiseLayer } from '../../shared/content'
 import type { Content, Item, Place } from '../../shared/content'
-import { inGroup, membersOf, ownCopy, shownGroup, shownItems, tidyGroups } from '../../shared/group'
+import { inGroup, membersOf, ownCopy, restack, shownGroup, shownItems, tidyGroups } from '../../shared/group'
 import type { Group } from '../../shared/group'
 import { cellQuads } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
@@ -154,7 +154,8 @@ function cornersOf(masks: Mask[]): Quad | null {
   if (masks.length === 1) return ownCorners(masks[0].layers)
   const outlines = masks.map((m) => maskOutline(m.layers))
   const known = recentCorners.find(
-    (r) => r.outlines.length === outlines.length && r.outlines.every((o, i) => o === outlines[i])
+    // Their order says who is in front, not where the corners are.
+    (r) => r.outlines.length === outlines.length && outlines.every((o) => r.outlines.includes(o)) && r.outlines.every((o) => outlines.includes(o))
   )
   if (known) return known.corners
   const corners = maskCorners(outlines)
@@ -299,8 +300,8 @@ export function setOutput(output: OutputStatus): void {
 
 // ---- Selecting ----
 
-/** The first mask that shows. */
-const firstMask = (doc: Doc): Mask | undefined => doc.masks.find((m) => m.visible) ?? doc.masks[0]
+/** The first mask in the list that shows. */
+const firstMask = (doc: Doc): Mask | undefined => doc.masks.findLast((m) => m.visible) ?? doc.masks.at(-1)
 
 /** Selects a mask, and makes sure it can be seen in the list. */
 export function selectMask(id: string | null): void {
@@ -370,6 +371,43 @@ export function addMask(): string | null {
   change(null, (d) => ({ ...d, masks: [...d.masks, mask] }))
   selectMask(mask.id)
   return mask.id
+}
+
+/** Moves a mask or a group in the list, where higher up is further in front. Called again and again during a drag. */
+export function moveMasks(ids: string[], place: number): void {
+  const masks = restack(get().doc.masks, ids, place)
+  if (masks !== get().doc.masks) change('drag-masks', (d) => ({ ...d, masks }))
+}
+
+/** Puts a copy right in front of a mask or a group. It moves with the original, and starts out showing the same. */
+export function duplicateMasks(ids: string[], group: Group | null): void {
+  const { masks, groups } = get().doc
+  const originals = masks.filter((m) => ids.includes(m.id))
+  const last = originals.at(-1)
+  if (!last) return
+  const fresh = <T extends { id: string }>(list: T[]): T[] => list.map((o) => ({ ...o, id: crypto.randomUUID() }))
+  const free = (name: string, used: { name: string }[]): string => freeName((n) => t.mask.copy(name, n), used)
+  const colors = masks.map((m) => m.color)
+  const twin = group && { ...group, id: crypto.randomUUID(), name: free(group.name, groups), items: fresh(group.items) }
+  const copies = originals.map((m): Mask => {
+    const color = freeColor(colors)
+    colors.push(color)
+    return {
+      ...m, id: crypto.randomUUID(), name: twin ? m.name : free(m.name, masks), color, group: twin?.id ?? m.group,
+      own: null, follows: m.own ? m.id : m.follows, shapes: fresh(m.shapes), items: fresh(m.items),
+      // Merging the parts of a split mask back leaves the copy alone.
+      part: null
+    }
+  })
+  cancelSegment()
+  change(null, (d) => ({
+    ...d,
+    masks: d.masks.flatMap((m) => (m.id === last.id ? [m, ...copies] : [m])),
+    groups: twin ? [...d.groups, twin] : d.groups
+  }))
+  if (twin) selectGroup(twin.id)
+  else selectMask(copies[0].id)
+  set({ picked: null, draft: [] })
 }
 
 export function removeMasks(ids: string[]): void {
@@ -1014,7 +1052,8 @@ export function splitMask(id: string, columns: number, rows: number): void {
   if (mask.own) for (const p of usable) if (p !== lead) Object.assign(p, { own: null, follows: lead.id })
   change(null, (d) => ({
     ...d,
-    masks: d.masks.flatMap((m) => (m.id === id ? usable : [m.follows === id ? { ...m, follows: lead.id } : m]))
+    // The first part comes first in the list.
+    masks: d.masks.flatMap((m) => (m.id === id ? usable.toReversed() : [m.follows === id ? { ...m, follows: lead.id } : m]))
   }))
   if (get().alignMaskId === id) set({ alignMaskId: lead.id, selected: null })
   // On to the part that still needs content.

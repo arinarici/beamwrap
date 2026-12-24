@@ -6,6 +6,7 @@ import type { Shader } from '../../../shared/shader'
 import { endDrag, moveItem, patchItem, pickItem, raiseRow, removeItem, set, useStore } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
+import { follow } from './follow'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
 
@@ -22,19 +23,6 @@ const PADDING = 8
 const JOINT = 30
 
 const clampDuration = (s: number): number => Math.min(Math.max(Math.round(s), MIN_DURATION), MAX_DURATION)
-
-/** Follows the pointer until it is let go, even when the thing under it is drawn anew. */
-function follow(move: (e: PointerEvent) => void, end: () => void): void {
-  const stop = (): void => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-    window.removeEventListener('pointercancel', stop)
-    end()
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
-  window.addEventListener('pointercancel', stop)
-}
 
 /** What a mask or group shows. Items in a row play in turn; rows play together, the top one in front. */
 export function Timeline({ owner }: { owner: Owner }): React.JSX.Element {
