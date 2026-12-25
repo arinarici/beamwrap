@@ -6,6 +6,10 @@ cloud.
 
 ![How it works, as a short animation: a photo from where the projector stands, clicks that mask a guitar and boxes, an SVG that brings a mask for every book, corners dragged until the light fits, and an effect for each](docs/how-it-works.webp)
 
+And on real things: a chair that switches between the effects and the alignment, and a bookshelf.
+
+![On the left, a chair in a dark room: waves of light on its pillow and contour lines on its seat, then the projected photo with the outlines that line the light up. On the right, a bookshelf where the books and the edges of the shelves each have an effect of their own](docs/on-real-things.webp)
+
 | Your photo, with a mask on every book | What the projector shows |
 | --- | --- |
 | ![A bookshelf in the app, every book outlined](docs/screenshots/12-outlines.png) | ![Only the books are lit, each with an effect of its own](docs/screenshots/15-projector-groups.png) |
