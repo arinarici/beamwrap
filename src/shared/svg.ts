@@ -1,10 +1,11 @@
 import type { Pt } from './geometry'
-import { corner, encloses, flatten } from './shape'
+import { corner, encloses, flatten, toPath } from './shape'
 import type { PenPoint } from './shape'
 import type { Size } from './surface'
+import { signedArea } from './trace'
 
 /**
- * Reads outlines from an SVG that a person or an AI drew over the photo.
+ * Reads outlines from an SVG that a person or an AI drew over the photo, and writes masks as one.
  * Forgiving on purpose: AIs wrap their answer in other text and forget to
  * escape an ampersand, so this does not insist on valid XML.
  */
@@ -268,11 +269,6 @@ function isStraight(a: Pt, b: Pt): boolean {
   return a.x * b.x + a.y * b.y < 0 && Math.abs(a.x * b.y - a.y * b.x) < size * 0.02
 }
 
-/** Positive when drawn clockwise on screen. */
-function signedArea(line: Pt[]): number {
-  return line.reduce((sum, p, i) => sum + p.x * line[(i + 1) % line.length].y - line[(i + 1) % line.length].x * p.y, 0) / 2
-}
-
 function contains(line: Pt[], p: Pt): boolean {
   let inside = false
   for (let i = 0, j = line.length - 1; i < line.length; j = i++) {
@@ -414,4 +410,54 @@ export function readSvg(source: string, photo: Size): SvgDrawing {
       ...sortHoles(points, (node.attributes['fill-rule'] ?? node.parent?.attributes['fill-rule']) === 'evenodd')
     }))
   }
+}
+
+// ---- Writing ----
+
+export interface SvgMask {
+  name: string
+  color: string
+  group: { name: string } | null
+  /** Closed outlines. Those that run counterclockwise inside another one are holes. */
+  outlines: PenPoint[][]
+}
+
+const encode = (text: string): string => text.replace(/[&<>"]/g, (c) => `&${Object.keys(ENTITIES).find((k) => ENTITIES[k] === c)};`)
+
+/** The same outline, drawn clockwise. */
+export function clockwise(points: PenPoint[]): PenPoint[] {
+  return signedArea(flatten(points)) < 0 ? points.toReversed().map((p) => ({ ...p, in: p.out, out: p.in })) : points
+}
+
+/**
+ * Masks as a drawing the size of the photo's file, so that it lies exactly over it in other programs.
+ * The outlines are in the pixels of `photo`, which may be a smaller copy. The first mask is at the back.
+ */
+export function writeSvg(masks: SvgMask[], photo: Size, file: Size): string {
+  const [kx, ky] = [file.width / photo.width, file.height / photo.height]
+  const round = (v: number): number => Math.round(v * 100) / 100
+  const scaled = (p: Pt | null): Pt | null => p && { x: p.x * kx, y: p.y * ky }
+  const path = (points: PenPoint[]): string =>
+    toPath(points.map((p) => ({ ...p, ...scaled(p)!, in: scaled(p.in), out: scaled(p.out) })), true).replace(/-?\d+\.\d+(e-\d+)?/g, (v) => String(round(Number(v))))
+  const used = new Set<string>()
+  /** Drawing programs show the id as the layer's name. It has to be one word, and the only one of its kind. */
+  const id = (name: string): string => {
+    const word = name.trim().replace(/[^\p{L}\p{N}.-]+/gu, '_').replace(/^(?!\p{L})/u, '_')
+    let free = word
+    for (let n = 2; used.has(free); n++) free = `${word}_${n}`
+    used.add(free)
+    return free
+  }
+  const lines = masks.flatMap(({ name, color, group, outlines }, i) => {
+    const space = group ? '    ' : '  '
+    return [
+      ...(group && group !== masks[i - 1]?.group ? [`  <g id="${id(group.name)}">`, `    <title>${encode(group.name)}</title>`] : []),
+      `${space}<path id="${id(name)}" fill="${color}" fill-opacity="0.6" d="${outlines.map(path).join('')}"><title>${encode(name)}</title></path>`,
+      ...(group && group !== masks[i + 1]?.group ? ['  </g>'] : [])
+    ]
+  })
+  const { width, height } = file
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`, ...lines, '</svg>', ''
+  ].join('\n')
 }

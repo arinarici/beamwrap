@@ -1,6 +1,12 @@
-import { readSvg } from '../../../shared/svg'
-import { addOutlines, useStore } from '../store'
+import { KEEP } from '../../../shared/mask'
+import { corner } from '../../../shared/shape'
+import type { PenPoint } from '../../../shared/shape'
+import { clockwise, readSvg, writeSvg } from '../../../shared/svg'
+import { trace } from '../../../shared/trace'
+import { addOutlines, distanceField, set, useStore } from '../store'
+import { t } from '../strings'
 import type { Photo } from './photo'
+import type { Mask } from './project'
 
 const HAS_SVG = /<(\w+:)?svg[\s>]/i
 export const holdsSvg = (text: string): boolean => HAS_SVG.test(text)
@@ -13,6 +19,36 @@ export function takeOutlines(text: string, title: string | null): boolean {
 
 export async function takeSvgFile(file: File): Promise<boolean> {
   return takeOutlines(await file.text(), file.name.replace(/\.\w+$/, ''))
+}
+
+/** What was only drawn keeps its points and curves. Anything else is traced, with its edge grown or shrunk. */
+function outlinesOf({ layers, shapes, grow }: Mask): PenPoint[][] {
+  const isDrawn = !grow && !layers.auto.some(Boolean) && layers.edits.every((v) => v === KEEP)
+  return isDrawn ? shapes.map((s) => clockwise(s.points)) : trace(distanceField(layers), grow).map((line) => line.map(corner))
+}
+
+/** Saves the masks that can be seen as an SVG that lies exactly over the photo. */
+export async function exportOutlines(): Promise<void> {
+  const { photo, masks, groups } = useStore.getState().doc
+  if (!photo) return
+  const seen = masks.filter((m) => m.visible)
+  const drawn = seen
+    .map((m) => ({ name: m.name, color: m.color, group: groups.find((g) => g.id === m.group) ?? null, outlines: outlinesOf(m) }))
+    .filter((m) => m.outlines.length)
+  if (!drawn.length) return set({ error: t.errors.nothingToExport })
+  const size = photo.file ?? photo
+  try {
+    const saved = await window.api.savePicture(`${photo.name} masks.svg`, new TextEncoder().encode(writeSvg(drawn, photo, size)))
+    if (!saved) return
+    const text = [
+      t.svg.exported(drawn.length, size.width, size.height),
+      ...(seen.length < masks.length ? [t.svg.leftOut(masks.length - seen.length)] : []),
+      ...(photo.file ? [] : [t.svg.sizeUnknown])
+    ].join(' ')
+    set({ notice: { text }, error: null })
+  } catch {
+    set({ error: t.errors.save })
+  }
 }
 
 const STEP = 100

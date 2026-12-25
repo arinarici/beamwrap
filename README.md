@@ -129,6 +129,13 @@ the app takes its answer as an SVG:
 
 The app itself never sends your photo anywhere. The SVG should have the same proportions as the photo.
 
+*Export SVG…* goes the other way: it saves the masks you can see as a drawing with their names, groups and
+order. The drawing has the pixel size of your photo's file, so it lies exactly over the photo in a drawing
+program, and in this app when you import it again. Shapes keep their points and curves; masks that were
+clicked or painted become outlines. *Grow or shrink edge* is included, *Soften edge* is not, as an outline
+has no soft edge. In a project from before version 0.8.9 the size of the photo's file is not known; there the
+drawing has the right proportions, but you may have to scale it up.
+
 A group shows the same thing on all its masks. In *Content*, select it in the list and pick an effect, or
 *A different effect on each*: they share the sliders, and *Shuffle again* deals them anew. *One across
 all* spreads a single image, video or effect over the whole group instead of putting it in every mask. To
@@ -223,8 +230,8 @@ npm run dev
 
 - `src/shared`: the maths, with no UI. `geometry.ts` (homography), `surface.ts` (corner pin and
   bend grid), `align.ts` (which masks move together), `group.ts` (which masks show the same),
-  `shape.ts` (drawn outlines), `svg.ts` (outlines from a drawing), `mask.ts` (layers, brush, distance
-  field), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
+  `shape.ts` (drawn outlines), `svg.ts` (outlines from and to a drawing), `mask.ts` (layers, brush, distance
+  field), `trace.ts` (from pixels to an outline), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
   in its mask), `fonts.ts` (font families and their styles), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
   `history.ts` (undo).
 - `src/main`: windows, displays, files, video streaming, model download.
@@ -242,7 +249,7 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 - [x] Content per mask: images, text, video, effects, timeline
 - [x] Layout: several pictures at once, moved, resized and turned by hand, or a mask split into parts
 - [x] Depth and normal maps from the photo, with effects, images and videos that follow them
-- [x] Many masks at once: outlines from an SVG, groups, mixed effects
+- [x] Many masks at once: outlines from an SVG and back to one, groups, mixed effects
 - [x] Your own effects: paste shader code, for example from an AI, and get the same sliders
 - [ ] First-run walkthrough, Turkish interface
 - [ ] Updates from inside the app: *Check for updates…* looks for a newer version on GitHub, only when clicked

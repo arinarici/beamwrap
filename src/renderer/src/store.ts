@@ -168,7 +168,7 @@ export const distanceField = cached(signedDistance)
 
 // ---- Document changes ----
 
-/** Keeps the alignment points on the corners of the masks they move. */
+/** Keeps the alignment points on the corners of the masks they move. Gives back the same document when they already are. */
 function refit(doc: Doc, output: Size): Doc {
   if (!doc.photo) return doc
   const follow = (s: Surface, masks: Mask[]): Surface => {
@@ -177,15 +177,14 @@ function refit(doc: Doc, output: Size): Doc {
   }
   // Until something is aligned, the photo stays centred on the projector.
   const base = doc.shared?.touched ? doc.shared : fittedSurface(doc.photo, output)
-  return {
-    ...doc,
-    shared: follow(base, doc.masks.filter((m) => !leaderOf(m, doc.masks))),
-    masks: doc.masks.map((m) => {
-      if (!m.own) return m
-      const own = follow(m.own, doc.masks.filter((f) => leaderOf(f, doc.masks) === m))
-      return own === m.own ? m : { ...m, own }
-    })
-  }
+  const shared = follow(base, doc.masks.filter((m) => !leaderOf(m, doc.masks)))
+  const masks = doc.masks.map((m) => {
+    if (!m.own) return m
+    const own = follow(m.own, doc.masks.filter((f) => leaderOf(f, doc.masks) === m))
+    return own === m.own ? m : { ...m, own }
+  })
+  const isSame = JSON.stringify(shared) === JSON.stringify(doc.shared) && masks.every((m, i) => m === doc.masks[i])
+  return isSame ? doc : { ...doc, shared, masks }
 }
 
 /** Keeps masks that move together together, and lets a mask that was empty join the object it is drawn on. */
@@ -295,7 +294,10 @@ export function setPhoto(photo: Photo): void {
 }
 
 export function setOutput(output: OutputStatus): void {
-  set({ output, doc: refit(get().doc, output.size) })
+  const { doc, savedDoc } = get()
+  const fitted = refit(doc, output.size)
+  // Fitting the photo to another projector is not a change to save.
+  set({ output, doc: fitted, savedDoc: doc === savedDoc ? fitted : savedDoc })
 }
 
 // ---- Selecting ----

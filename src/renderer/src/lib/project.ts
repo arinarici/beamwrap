@@ -10,7 +10,7 @@ import { corner, encloses, fillShapes } from '../../../shared/shape'
 import type { Shape } from '../../../shared/shape'
 import { isShader } from '../../../shared/shader'
 import type { Shader } from '../../../shared/shader'
-import type { Surface } from '../../../shared/surface'
+import type { Size, Surface } from '../../../shared/surface'
 import type { MaskInfo } from '../../../shared/types'
 import type { Photo } from './photo'
 import { restorePhoto } from './photo'
@@ -46,11 +46,12 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null
  * Version 11 had no `relief` and `shade` on images and videos.
  * Version 12 had no `through` on masks.
  * Version 13 had no `tiles`, `runX`, `runY` and `color` on images and videos.
+ * Version 14 had no `file` on the photo.
  */
 interface ProjectFile {
   app: 'projection-mapper'
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14
-  photo: { name: string; data: string } | null
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  photo: { name: string; data: string; file?: Size } | null
   masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'> &
     Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'>> & { auto: string; edits: string })[]
   groups?: Group[]
@@ -88,8 +89,8 @@ export async function serialize(doc: Doc): Promise<string> {
   const ids = used(doc)
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 14,
-    photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64() },
+    version: 15,
+    photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64(), file: doc.photo.file },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
         ...info,
@@ -152,9 +153,11 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
-  const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data))
+  const { file: size } = file.photo
+  if (size && ![size.width, size.height].every((v) => Number.isInteger(v) && v > 0)) throw new Error('Bad photo')
+  const photo = await restorePhoto(file.photo.name, Uint8Array.fromBase64(file.photo.data), size)
   if (!file.shared) throw new Error('No alignment')
   checkSurface(file.shared)
   const { width, height } = photo

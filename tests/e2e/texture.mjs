@@ -1,6 +1,9 @@
 // Pictures that repeat and run on without an end.
 import assert from 'node:assert/strict'
-import { BLUE, RED, Session, YELLOW, contentStage, recordVideo, solidPicture } from './helpers.mjs'
+import { join } from 'node:path'
+import { BLUE, GREEN, RED, Session, YELLOW, contentStage, recordVideo, solidPicture } from './helpers.mjs'
+
+const WHITE = [255, 255, 255]
 
 /** A white square in the middle of a black tile. */
 const dot = (page) =>
@@ -111,7 +114,7 @@ await new Session().run(async (s) => {
   s.ok('white parts take a color, black stays black, and another image keeps the settings')
 
   const saved = await s.save()
-  assert.equal(saved.version, 14)
+  assert.equal(saved.version, 15)
   await s.dialogs(s.project)
   await s.menu('Open…')
   await projector.waitForTimeout(800)
@@ -137,4 +140,96 @@ await new Session().run(async (s) => {
   await seen('once again')
   assert.deepEqual(s.problems, [])
   s.ok('a video repeats and runs as well')
+
+  // ---- Over another mask ----
+
+  const step = (name) => page.getByRole('navigation').getByRole('button', { name }).click()
+  const pick = (name) => page.locator('.mask-list .mask-name', { hasText: new RegExp(`^${name}$`) }).click()
+  const dark = (name) => page.getByRole('group', { name: 'Dark parts' }).getByRole('button', { name })
+  await step(/Mask/)
+  await page.getByRole('button', { name: 'Duplicate mask' }).click()
+  await step(/Content/)
+  await pick('Mask 1')
+  assert.equal(await page.getByRole('group', { name: 'Dark parts' }).count(), 0, 'the mask at the back has a setting that does nothing')
+  while (await page.locator('.clip-remove').count()) await page.locator('.clip-remove').first().click()
+  await page.locator('.kinds').getByRole('button', { name: 'Color' }).click()
+  await page.locator('.panel input[type=color]').fill('#00ff00')
+  await pick('Mask 1 copy')
+  while (await page.locator('.clip-remove').count()) await page.locator('.clip-remove').first().click()
+  await s.dialogs(join(s.work, 'Dot.png'))
+  await page.locator('.kinds').getByRole('button', { name: 'Image' }).click()
+  await page.locator('.file-name', { hasText: 'Dot' }).waitFor()
+  await projector.waitForTimeout(400)
+  assert.ok((await share(GREEN)) < 0.002, 'the mask behind shows without being asked to')
+  const square = await share(WHITE)
+  await dark('See-through').click()
+  await projector.waitForTimeout(300)
+  const around = await share(GREEN)
+  assert.ok(Math.abs(around + square - full.share) < 0.01, `green ${around} and white ${square} do not fill ${full.share}`)
+  assert.ok(Math.abs((await share(WHITE)) - square) < 0.001, 'the light parts are see-through as well')
+  await set('Horizontal speed', 40)
+  await set('Tile', 3)
+  for (let i = 0; i < 4; i++) {
+    await projector.waitForTimeout(100)
+    const sum = (await share(GREEN)) + (await share(WHITE))
+    assert.ok(Math.abs(sum - full.share) < 0.02, `running, green and white cover ${sum} instead of ${full.share}`)
+  }
+  assert.equal((await s.save()).masks[1].through, true)
+  s.ok('the mask behind shows through the dark parts of a running texture, once that is asked for')
+
+  // Fading from one item to the next must not let black in.
+  await page.locator('.add-clip').getByRole('button', { name: 'Next' }).click()
+  await page.locator('.kinds').getByRole('button', { name: 'Image' }).click()
+  await page.locator('.clip').nth(1).waitFor()
+  for (const i of [0, 1]) {
+    const edge = page.locator('.clip-edge').nth(i)
+    await edge.focus()
+    while (Number(await edge.getAttribute('aria-valuenow')) > 2) await page.keyboard.press('ArrowLeft')
+  }
+  await page.getByRole('button', { name: 'Play all' }).click()
+  let least = 1
+  for (let i = 0; i < 40; i++) {
+    least = Math.min(least, await share(GREEN))
+    await projector.waitForTimeout(60)
+  }
+  assert.ok(least > full.share * 0.7, `green drops to ${least} of ${full.share}`)
+  await page.locator('.clip-main').nth(1).click()
+  await page.locator('.clip-remove').nth(1).click()
+  s.ok('it goes on showing through while one item fades into the next')
+
+  await page.locator('.clip-main').first().click()
+  await choose('White', await solidPicture(page, '#ffffff'))
+  await set('Follow the surface', 100)
+  await page.locator('.relief-view canvas').first().waitFor({ timeout: 60000 })
+  await projector.waitForTimeout(500)
+  for (let i = 0; i < 4; i++) {
+    await projector.waitForTimeout(100)
+    assert.ok(Math.abs((await share(WHITE)) - full.share) < 0.002, 'bending opens gaps between the tiles')
+  }
+  await choose('Dot', await dot(page))
+  await set('Follow the surface', 100)
+  const bent = (await share(GREEN)) + (await share(WHITE))
+  assert.ok(Math.abs(bent - full.share) < 0.03, `bent, green and white cover ${bent} instead of ${full.share}`)
+  s.ok('it bends to the surface while it runs, without gaps')
+
+  await page.locator('.clip-remove').first().click()
+  await page.locator('.tile', { hasText: 'Lightning' }).click()
+  await projector.waitForTimeout(500)
+  // Its glow reaches far, so this looks for what is still more green than anything else.
+  const greenish = await projector.locator('canvas').evaluate((c) => {
+    const x = new OffscreenCanvas(c.width, c.height).getContext('2d')
+    x.drawImage(c, 0, 0)
+    const d = x.getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 80 && d[i + 1] > d[i + 2] + 80) n++
+    return n / (d.length / 4)
+  })
+  assert.ok(greenish > full.share * 0.6 && greenish < full.share * 0.999, `behind lightning, green covers ${greenish} of ${full.share}`)
+  await dark('Stay black').click()
+  await projector.waitForTimeout(300)
+  assert.ok((await share(GREEN)) < 0.002)
+  await s.menu('Undo')
+  assert.equal((await s.save()).masks[1].through, true)
+  assert.deepEqual(s.problems, [])
+  s.ok('effects can be see-through too, and undo takes it back')
 })

@@ -103,6 +103,8 @@ const en = {
   },
   svg: {
     button: 'Import SVG…',
+    exportButton: 'Export SVG…',
+    exportHint: 'Save these masks as a drawing the size of your photo, for this app or a drawing program',
     title: 'Import SVG',
     intro: 'Makes a mask from every outline in the file. It has to be drawn over this photo.',
     chooseFile: 'Choose SVG file…',
@@ -143,6 +145,11 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
     added: (masks: number, groups: number): string =>
       `Made ${masks === 1 ? '1 mask' : `${masks} masks`}${groups ? ` in ${groups === 1 ? '1 group' : `${groups} groups`}` : ''}.`,
     guide: (mask: string): string => `${mask} only lined things up, so it is hidden now.`,
+    exported: (masks: number, width: number, height: number): string =>
+      `Saved ${masks === 1 ? '1 mask' : `${masks} masks`} as a drawing of ${width} × ${height} pixels.`,
+    leftOut: (n: number): string => (n === 1 ? '1 hidden mask was left out.' : `${n} hidden masks were left out.`),
+    sizeUnknown:
+      'This project was started in an older version, which did not note how large the photo\u2019s file is. In a drawing program, scale the SVG until it covers the photo.',
     stretched: (width: number, height: number): string =>
       `The drawing has other proportions than your photo and was stretched. If the masks are off, ask for an SVG of ${width} by ${height}.`
   },
@@ -385,6 +392,7 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     project: 'That file is not a project this version can open.',
     save: 'The file could not be saved. Try another folder.',
     effects: 'Your effects could not be saved on this Mac.',
+    nothingToExport: 'There is no mask to export. Draw one, or show a hidden one.',
     svg: 'There are no outlines in that SVG. It needs shapes, such as a path, polygon or rectangle.',
     copy: 'That could not be copied. Click the window and try again.',
     segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.',

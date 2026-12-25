@@ -5,6 +5,8 @@ export interface Photo extends Size {
   /** Encoded image at working size, for saving and for the projector window. */
   data: Uint8Array
   bitmap: ImageBitmap
+  /** Size of the file it was made from, which may be larger. Unset when a project from before version 15 does not say. */
+  file?: Size
 }
 
 /** Enough for a full HD projector, small enough that every edit stays instant. */
@@ -28,14 +30,15 @@ export async function decodePhoto(name: string, data: Uint8Array, keepAlpha = fa
   }
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(full, 0, 0, width, height)
+  const file = { width: full.width, height: full.height }
   full.close()
   const blob = await canvas.convertToBlob({ type: keepAlpha ? 'image/webp' : 'image/jpeg', quality: 0.92 })
-  return restorePhoto(name, new Uint8Array(await blob.arrayBuffer()))
+  return restorePhoto(name, new Uint8Array(await blob.arrayBuffer()), file)
 }
 
-export async function restorePhoto(name: string, data: Uint8Array): Promise<Photo> {
+export async function restorePhoto(name: string, data: Uint8Array, file?: Size): Promise<Photo> {
   const bitmap = await decodeImage(data)
-  return { name, data, bitmap, width: bitmap.width, height: bitmap.height }
+  return { name, data, bitmap, width: bitmap.width, height: bitmap.height, file }
 }
 
 export function photoPixels(photo: Photo): Uint8ClampedArray {

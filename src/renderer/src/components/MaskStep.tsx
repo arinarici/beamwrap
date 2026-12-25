@@ -6,6 +6,7 @@ import { ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, paintStroke } from '../.
 import type { Surface } from '../../../shared/surface'
 import type { GuessSize } from '../../../shared/types'
 import type { DrawItem } from '../lib/gl'
+import { exportOutlines } from '../lib/outlines'
 import type { Mask } from '../lib/project'
 import {
   addMask, chooseMasks, clearMask, clickPhoto, curvePicked, deletePicked, distanceField, duplicateMasks, editLayers, finishChoice, goTo, mergeMasks,
@@ -298,6 +299,12 @@ function MaskPanel(): React.JSX.Element {
               <Icon name="import" />
               {t.svg.button}
             </button>
+            {doc.masks.length > 0 && (
+              <button className="wide" title={t.svg.exportHint} onClick={() => void exportOutlines()}>
+                <Icon name="export" />
+                {t.svg.exportButton}
+              </button>
+            )}
             {doc.masks.length > 1 && (
               <button className="wide" onClick={() => chooseMasks(null)}>
                 <Icon name="group" />
