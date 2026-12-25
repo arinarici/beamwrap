@@ -109,7 +109,18 @@ export type ModelStatus =
   | { state: 'ready' }
   | { state: 'error'; message: string }
 
-export type MenuCommand = 'new' | 'open' | 'save' | 'saveAs' | 'undo' | 'redo'
+export type UpdateStatus =
+  | { state: 'unknown' }
+  | { state: 'checking' }
+  /** Nothing is published yet. */
+  | { state: 'none' }
+  | { state: 'current' }
+  | { state: 'available'; version: string; canDownload: boolean }
+  | { state: 'downloading'; received: number; total: number }
+  | { state: 'opened'; version: string }
+  | { state: 'failed'; while: 'checking' | 'downloading' }
+
+export type MenuCommand = 'new' | 'open' | 'save' | 'saveAs' | 'undo' | 'redo' | 'about' | 'update'
 
 export interface LoadedPhoto {
   name: string
@@ -146,6 +157,11 @@ export interface Api {
   loadShaders(): Promise<string | null>
   saveShaders(text: string): Promise<void>
   onMenu(fn: (c: MenuCommand) => void): () => void
+  version(): Promise<string>
+  updateStatus(): Promise<UpdateStatus>
+  checkForUpdate(): Promise<void>
+  downloadUpdate(): Promise<void>
+  onUpdateStatus(fn: (s: UpdateStatus) => void): () => void
   outputStatus(): Promise<OutputStatus>
   openOutput(displayId: number | null): Promise<void>
   closeOutput(): Promise<void>

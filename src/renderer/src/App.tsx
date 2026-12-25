@@ -3,6 +3,7 @@ import { MODEL_NAMES } from '../../shared/models'
 import { readShader } from '../../shared/shader'
 import type { ModelName } from '../../shared/models'
 import type { LoadedPhoto, MenuCommand, ModelStatus } from '../../shared/types'
+import { AboutDialog } from './components/AboutDialog'
 import { AlignStep } from './components/AlignStep'
 import { ContentStep } from './components/ContentStep'
 import { Icon } from './components/Icon'
@@ -72,12 +73,19 @@ async function save(saveAs: boolean): Promise<void> {
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text')
 
+/** Keys and pasted text are then meant for that window, not for what is behind it. */
+const isDialogOpen = (): boolean => !!document.querySelector('dialog[open]')
+
 async function runCommand(command: MenuCommand): Promise<void> {
   const inText = isTyping(document.activeElement)
   if (command === 'undo') return inText ? void document.execCommand('undo') : undoChange()
   if (command === 'redo') return inText ? void document.execCommand('redo') : redoChange()
   if (command === 'open') return openProject()
   if (command === 'save' || command === 'saveAs') return save(command === 'saveAs')
+  if (command === 'about' || command === 'update') {
+    set({ about: true })
+    return command === 'update' ? window.api.checkForUpdate() : undefined
+  }
   if (await mayDiscard()) {
     await window.api.forgetProjectPath()
     loadDoc(EMPTY_DOC, null, true)
@@ -117,7 +125,7 @@ const report = (tookOutlines: boolean): void => {
 }
 
 export function App(): React.JSX.Element {
-  const { step, doc, savedDoc, fileName, history, mode, error, notice, draft } = useStore()
+  const { step, doc, savedDoc, fileName, history, mode, error, notice, draft, about } = useStore()
   const [ready, setReady] = useState(false)
   const [drop, setDrop] = useState<{ together: boolean; many: boolean; outlines: boolean } | null>(null)
   const dropTimer = useRef(0)
@@ -149,7 +157,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.metaKey || e.ctrlKey || e.altKey || isDialogOpen()) return
       if (isTyping(el) || el instanceof HTMLSelectElement) return
       if (el instanceof HTMLInputElement && (el.type !== 'range' || ![' ', 'Delete', 'Backspace'].includes(e.key))) return
       if (handleKey(e.key, e.shiftKey)) e.preventDefault()
@@ -162,7 +170,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent): void => {
       const text = e.clipboardData?.getData('text') ?? ''
-      if (isTyping(e.target) || !get().doc.photo || document.querySelector('dialog[open]')) return
+      if (isTyping(e.target) || !get().doc.photo || isDialogOpen()) return
       if (holdsSvg(text)) report(takeOutlines(text, null))
       else if (get().step === 'content' && currentOwner(get()) && readShader(text)) lookAt(text)
     }
@@ -173,7 +181,7 @@ export function App(): React.JSX.Element {
   // Buttons take Space on key up, so cancel that too while Space means Align/Show.
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.key === ' ' && ['align', 'content'].includes(get().step) && e.target instanceof HTMLButtonElement) e.preventDefault()
+      if (e.key === ' ' && !isDialogOpen() && ['align', 'content'].includes(get().step) && e.target instanceof HTMLButtonElement) e.preventDefault()
     }
     window.addEventListener('keyup', onKeyUp)
     return () => window.removeEventListener('keyup', onKeyUp)
@@ -266,6 +274,7 @@ export function App(): React.JSX.Element {
           )}
         </div>
       )}
+      {about && <AboutDialog onClose={() => set({ about: false })} />}
       {notice && !error && (
         <div className="toast calm" role="status">
           {notice.text}

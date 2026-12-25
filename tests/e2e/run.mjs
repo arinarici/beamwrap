@@ -12,5 +12,5 @@ const run = (file) =>
     })
   })
 
-const codes = await Promise.all(['mapping', 'content', 'layout', 'surface', 'groups', 'shaders', 'order', 'texture', 'export', 'saving'].map(run))
+const codes = await Promise.all(['mapping', 'content', 'layout', 'surface', 'groups', 'shaders', 'order', 'texture', 'export', 'saving', 'about'].map(run))
 process.exitCode = codes.some(Boolean) ? 1 : 0

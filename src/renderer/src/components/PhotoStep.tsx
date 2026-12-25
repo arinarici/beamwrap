@@ -1,4 +1,4 @@
-import { goTo, useStore } from '../store'
+import { goTo, set, useStore } from '../store'
 import { t } from '../strings'
 import { Icon } from './Icon'
 
@@ -31,6 +31,9 @@ export function PhotoStep({ onChoose, onOpen }: Props): React.JSX.Element {
           )}
         </div>
       </div>
+      <button className="link about-button" onClick={() => set({ about: true })}>
+        {t.about.button}
+      </button>
     </main>
   )
 }

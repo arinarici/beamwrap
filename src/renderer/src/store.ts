@@ -80,6 +80,8 @@ interface State {
   /** Effects made from pasted code, for every project. */
   shaders: Shader[]
   /** The code being looked at: for a new effect, which may take the place of an item, or for changing one. */
+  /** Whether the About window is open. */
+  about: boolean
   shaderDraft: { code: string; shader: Shader | null; replaces: string | null; fileName?: string } | null
   /** Parts of the panel that are folded away. */
   folded: string[]
@@ -119,6 +121,7 @@ export const useStore = create<State>()(() => ({
   error: null,
   notice: null,
   shaders: [],
+  about: false,
   shaderDraft: null,
   folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[],
   outlines: localStorage.getItem('outlines') !== 'off'

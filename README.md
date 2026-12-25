@@ -28,7 +28,8 @@ grew.
 - **Combine.** Layers, a timeline with fades, masks split into parts, groups, and masks that let the ones behind them
   shine through.
 - **Make your own effects** from the answer of an AI, or from Shadertoy, three.js, ISF and plain GLSL code.
-- **Stay offline.** After the first launch it needs no internet connection, and it never sends your photo anywhere.
+- **Stay offline.** After the first launch it needs no internet connection, and it never sends your photo anywhere. Only
+  *Check for updates* asks GitHub for a newer version, and only when you click it.
 
 | Align it | Choose what it shows |
 | --- | --- |
@@ -50,6 +51,9 @@ System Settings → Privacy & Security.
 
 On first launch the app downloads two AI models and keeps them: one to select objects (about 40 MB) and one to read
 their depth (about 50 MB). After that it needs no internet connection.
+
+To update, open *About this app* on the first step, or *Check for Updates…* in the menu next to the Apple logo. The app
+downloads the new version and opens it; drag it to Applications as before.
 
 ## Use it
 
@@ -94,8 +98,8 @@ npm run dev
   `shape.ts` (drawn outlines), `svg.ts` (outlines from and to a drawing), `mask.ts` (layers, brush, distance
   field), `trace.ts` (from pixels to an outline), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
   in its mask), `fonts.ts` (font families and their styles), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
-  `history.ts` (undo).
-- `src/main`: windows, displays, files, video streaming, model download.
+  `history.ts` (undo), `update.ts` (where new versions come from, and who made the app).
+- `src/main`: windows, displays, files, video streaming, model download, updates.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
   (`lib/gl.ts`), effects (`lib/effects.ts`), trying and keeping pasted ones (`lib/shaders.ts`), smart selection (`lib/segment.worker.ts`),
   depth (`lib/depth.worker.ts`), all interface text (`strings.ts`).
@@ -121,7 +125,6 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 
 - A Turkish interface
 - A walkthrough on first launch
-- *Check for updates…*, which looks for a newer version on GitHub, only when clicked
 
 ## License
 

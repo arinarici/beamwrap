@@ -3,10 +3,11 @@ import { pathToFileURL } from 'node:url'
 import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerSaveBlocker, protocol, screen, shell } from 'electron'
 import type { Display, MenuItemConstructorOptions } from 'electron'
 import type { ModelName } from '../shared/models'
-import type { DisplayInfo, MenuCommand, OutputStatus } from '../shared/types'
+import type { DisplayInfo, MenuCommand, OutputStatus, UpdateStatus } from '../shared/types'
 import * as files from './files'
 import { serveVideo } from './media'
 import { downloadModel, modelStatus, serveModel } from './models'
+import { checkForUpdate, downloadUpdate, updateStatus } from './update'
 
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
 const rendererRoot = join(import.meta.dirname, '../renderer')
@@ -200,14 +201,28 @@ function onDisplaysChanged(): void {
 }
 
 function buildMenu(): void {
-  const item = (label: string, accelerator: string, command: MenuCommand): MenuItemConstructorOptions => ({
+  const item = (label: string, accelerator: string | undefined, command: MenuCommand): MenuItemConstructorOptions => ({
     label,
     accelerator,
     click: () => control?.webContents.send('menu', command)
   })
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        label: app.name,
+        submenu: [
+          item(`About ${app.name}`, undefined, 'about'),
+          item('Check for Updates…', undefined, 'update'),
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' }
+        ]
+      },
       {
         label: 'File',
         submenu: [
@@ -250,6 +265,11 @@ function registerIpc(): void {
   ipcMain.handle('model:download', (_e, name: ModelName) =>
     downloadModel(name, (status) => control?.webContents.send('model:status', { name, status }))
   )
+  const announceUpdate = (status: UpdateStatus): void => control?.webContents.send('update:status', status)
+  ipcMain.handle('version', () => app.getVersion())
+  ipcMain.handle('update:status', () => updateStatus())
+  ipcMain.handle('update:check', () => checkForUpdate(announceUpdate))
+  ipcMain.handle('update:download', () => downloadUpdate(announceUpdate))
   ipcMain.handle('picture:save', (_e, name: string, data: Uint8Array) => files.savePicture(parent(), name, data))
   ipcMain.handle('project:open', () => files.openProject(parent()))
   ipcMain.handle('project:save', (_e, text: string, saveAs: boolean) => files.saveProject(parent(), text, saveAs))

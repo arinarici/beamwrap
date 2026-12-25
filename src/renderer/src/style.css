@@ -66,7 +66,8 @@ nav { display: flex; gap: 4px; }
 .numbers { font-variant-numeric: tabular-nums; color: var(--muted); }
 
 main { flex: 1; min-height: 0; }
-.photo-step { padding: 24px; display: flex; }
+.photo-step { position: relative; padding: 24px; display: flex; }
+.about-button { position: absolute; right: 36px; bottom: 36px; }
 .drop-zone {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   border: 2px dashed #434857; border-radius: 18px; text-align: center; padding: 32px;
@@ -326,6 +327,16 @@ kbd { margin: 0 8px; font: inherit; font-size: 12px; color: var(--muted); }
 .buttons { display: flex; gap: 10px; }
 .buttons button { min-height: 44px; flex: 1; }
 .buttons input:not([hidden]) { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+
+.about-dialog { width: min(420px, 92vw); padding: 34px 30px 28px; text-align: center; }
+.about-dialog > .icon-button { position: absolute; top: 14px; right: 14px; }
+.about-dialog img { width: 96px; height: 96px; margin-bottom: 10px; }
+.about-dialog p { margin: 6px 0 0; }
+.about-dialog a { display: inline-block; margin-top: 10px; color: var(--accent); }
+.update { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.update button { min-height: 44px; padding: 0 22px; }
+.update p { margin: 0; max-width: 40ch; }
+.update progress { width: 100%; }
 
 .shader-dialog { width: min(1080px, 95vw); }
 .columns { display: grid; grid-template-columns: 1fr minmax(320px, 0.8fr); gap: 30px; }

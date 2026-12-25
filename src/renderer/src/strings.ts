@@ -398,6 +398,28 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     segment: 'The smart selector stopped working. Use Brush or Shape, or restart the app.',
     depth: 'The shape of this object could not be read. Restart the app to try again.'
   },
+  about: {
+    button: 'About this app',
+    version: (v: string): string => `Version ${v}`,
+    by: (name: string): string => `Made by ${name}`,
+    source: 'Source code and guide',
+    close: 'Close',
+    check: 'Check for updates',
+    asksOnly: 'Asks GitHub for the latest version. The app never does this by itself.',
+    checking: 'Looking for a new version…',
+    none: 'There is no published version yet.',
+    current: 'This is the latest version.',
+    available: (v: string): string => `Version ${v} is available.`,
+    download: 'Download it',
+    seePage: 'See it on GitHub',
+    downloading: (done: number, total: number): string => `Downloading: ${done} of ${total} MB`,
+    opened: (v: string): string =>
+      `Version ${v} is open in Finder. Quit this app, drag the new one to Applications and choose Replace. Your projects and effects stay.`,
+    failed: {
+      checking: 'GitHub could not be reached. Check your internet connection and try again.',
+      downloading: 'The new version could not be downloaded. Check for updates to try again.'
+    }
+  },
   undo: 'Undo',
   redo: 'Redo',
   save: 'Save',

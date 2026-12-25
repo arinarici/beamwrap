@@ -1,13 +1,12 @@
-import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
-import { dirname, join, normalize, sep } from 'node:path'
-import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, net } from 'electron'
 import { MODELS } from '../shared/models'
 import type { ModelName } from '../shared/models'
 import type { ModelStatus } from '../shared/types'
+import { download } from './download'
 
 const root = (): string => join(app.getPath('userData'), 'models')
 const local = (name: ModelName, path: string): string => join(root(), MODELS[name].id, path)
@@ -35,7 +34,7 @@ export async function modelStatus(name: ModelName): Promise<ModelStatus> {
 export function downloadModel(name: ModelName, notify: (s: ModelStatus) => void): Promise<void> {
   const going =
     running.get(name) ??
-    download(name, (s) => {
+    fetchModel(name, (s) => {
       current[name] = s
       notify(s)
     }).finally(() => running.delete(name))
@@ -43,7 +42,7 @@ export function downloadModel(name: ModelName, notify: (s: ModelStatus) => void)
   return going
 }
 
-async function download(name: ModelName, set: (s: ModelStatus) => void): Promise<void> {
+async function fetchModel(name: ModelName, set: (s: ModelStatus) => void): Promise<void> {
   const { id, revision, files } = MODELS[name]
   const total = files.reduce((sum, f) => sum + (f.size ?? 0), 0)
   let received = 0
@@ -56,33 +55,13 @@ async function download(name: ModelName, set: (s: ModelStatus) => void): Promise
         continue
       }
       const target = local(name, file.path)
-      const partial = `${target}.part`
-      await mkdir(dirname(target), { recursive: true })
       const url = `https://huggingface.co/${id}/resolve/${revision}/${file.path}`
-      const response = await net.fetch(url)
-      if (!response.ok || !response.body) throw new Error(`Server answered ${response.status}`)
-      const hash = createHash('sha256')
-      const out = createWriteStream(partial)
-      try {
-        const failed = once(out, 'error').then(([e]) => Promise.reject(e))
-        failed.catch(() => {})
-        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-          hash.update(chunk)
-          if (!out.write(chunk)) await Promise.race([once(out, 'drain'), failed])
-          if (file.size) received += chunk.length
-          if (Date.now() - lastNotice > 100) {
-            lastNotice = Date.now()
-            set({ state: 'downloading', received, total })
-          }
-        }
-        out.end()
-        await Promise.race([once(out, 'close'), failed])
-        if (file.sha256 && hash.digest('hex') !== file.sha256) throw new Error('The download was damaged')
-        await rename(partial, target)
-      } finally {
-        out.destroy()
-        await rm(partial, { force: true })
-      }
+      await download(url, target, file.sha256, (count) => {
+        if (file.size) received += count
+        if (Date.now() - lastNotice < 100) return
+        lastNotice = Date.now()
+        set({ state: 'downloading', received, total })
+      })
     }
     set({ state: 'ready' })
   } catch (e) {
