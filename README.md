@@ -30,6 +30,8 @@ grew.
 - **Align** by dragging four corners, on the Mac or right on the projected image. A bend grid is there for uneven
   surfaces, and objects in front of the wall get corners of their own.
 - **Show** 18 moving effects, images, videos, text in any font on your Mac, or plain colors.
+- **Set textures in motion.** A seamless image or video repeats across the surface and
+  [runs in any direction](docs/guide.md#images-and-videos), in its own colors or in one you pick.
 - **Follow the shape.** The app reads depth from your photo, so patterns sink into hollows and rise over bumps.
 - **Combine.** Layers, a timeline with fades, masks split into parts, groups, and masks that let the ones behind them
   shine through.
