@@ -49,6 +49,7 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null
  * Version 14 had no `file` on the photo.
  */
 interface ProjectFile {
+  /** The app's first name. It stays, so that every project opens in every version that can read it. */
   app: 'projection-mapper'
   version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
   photo: { name: string; data: string; file?: Size } | null

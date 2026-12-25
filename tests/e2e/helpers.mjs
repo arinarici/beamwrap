@@ -7,12 +7,12 @@ import { join } from 'node:path'
 import { _electron } from 'playwright-core'
 
 // PACKAGED=1 tests the app inside release/ instead of the build in out/.
-const packaged = !!process.env.PACKAGED
-const executablePath = packaged
-  ? 'release/mac-arm64/Projection Mapper.app/Contents/MacOS/Projection Mapper'
+export const packaged = !!process.env.PACKAGED
+export const executablePath = packaged
+  ? 'release/mac-arm64/Beamwrap.app/Contents/MacOS/Beamwrap'
   : createRequire(import.meta.url)('electron')
 /** The AI model is downloaded once and kept here for later runs. */
-export const cache = 'node_modules/.cache/projection-mapper-models'
+export const cache = 'node_modules/.cache/beamwrap-models'
 export const shots = packaged ? mkdtempSync(join(tmpdir(), 'pm-e2e-shots-')) : 'docs/screenshots'
 mkdirSync(shots, { recursive: true })
 

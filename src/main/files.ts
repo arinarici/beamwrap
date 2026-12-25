@@ -20,7 +20,7 @@ export async function readPhoto(path: string): Promise<LoadedPhoto> {
   const name = basename(path, extname(path))
   if (NATIVE.has(ext)) return { name, data: await readFile(path) }
   if (!CONVERTED.has(ext)) throw new Error('unsupported')
-  const dir = await mkdtemp(join(tmpdir(), 'projection-mapper-'))
+  const dir = await mkdtemp(join(tmpdir(), 'beamwrap-'))
   try {
     const out = join(dir, 'photo.jpg')
     await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '95', path, '--out', out])
@@ -65,7 +65,7 @@ async function writeSafely(path: string, text: string): Promise<void> {
   await rename(partial, path)
 }
 
-const FILTERS = [{ name: 'Projection Mapper project', extensions: ['pmap'] }]
+const FILTERS = [{ name: 'Beamwrap project', extensions: ['pmap'] }]
 
 export async function openProject(win: BrowserWindow): Promise<{ name: string; text: string } | null> {
   const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: FILTERS })

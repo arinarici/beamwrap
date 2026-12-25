@@ -5,6 +5,7 @@ import type { Display, MenuItemConstructorOptions } from 'electron'
 import type { ModelName } from '../shared/models'
 import type { DisplayInfo, MenuCommand, OutputStatus, UpdateStatus } from '../shared/types'
 import * as files from './files'
+import { OLD_NAME, adoptOldFiles } from './formerly'
 import { serveVideo } from './media'
 import { downloadModel, modelStatus, serveModel } from './models'
 import { checkForUpdate, downloadUpdate, updateStatus } from './update'
@@ -308,6 +309,9 @@ app.on('activate', () => {
 app.on('window-all-closed', () => app.quit())
 
 void app.whenReady().then(() => {
+  // Not when it was told to use another folder, as the tests do.
+  const ours = app.getPath('userData')
+  if (ours === join(app.getPath('appData'), app.name)) adoptOldFiles(join(app.getPath('appData'), OLD_NAME), ours)
   protocol.handle('app', serveApp)
   protocol.handle('models', serveModel)
   protocol.handle('media', serveVideo)

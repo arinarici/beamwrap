@@ -1,4 +1,4 @@
-# Guide
+# Beamwrap guide
 
 Everything the app can do, in the order you need it. For a quick start, see the [README](../README.md).
 

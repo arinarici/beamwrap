@@ -1,5 +1,5 @@
-appId: app.projectionmapper.desktop
-productName: Projection Mapper
+appId: app.beamwrap.desktop
+productName: Beamwrap
 copyright: MIT License
 directories:
   output: release
@@ -16,4 +16,4 @@ mac:
   identity: '-'
   hardenedRuntime: false
 dmg:
-  title: Projection Mapper
+  title: Beamwrap

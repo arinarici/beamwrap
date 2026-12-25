@@ -1,4 +1,4 @@
-# Projection Mapper
+# Beamwrap
 
 Projection mapping for macOS that anyone can use. Take a photo, click the object, drag four corners until the light
 lands on it, and choose what it shows. Everything runs on your Mac, with no account and no cloud.
@@ -45,15 +45,16 @@ More pictures are in the [guide](docs/guide.md).
 
 Needs macOS 13 or newer, and a projector or any second display.
 
-Build the `.dmg` as shown under [Develop](#develop) and drag the app to Applications. It is not signed with an Apple
-Developer certificate, so a copy downloaded from the internet is blocked the first time: open it once, then allow it in
-System Settings → Privacy & Security.
+1. Download the `.dmg` from the [latest release](https://github.com/arinarici/beamwrap/releases/latest) and drag Beamwrap
+   to Applications. It is for Macs with Apple silicon (M1 and newer). For an Intel Mac, build it yourself as shown under
+   [Develop](#develop).
+2. Open it. macOS blocks it the first time, because it is not signed with an Apple Developer certificate. Allow it in
+   System Settings → Privacy & Security, then open it again.
+3. On first launch the app downloads two AI models and keeps them: one to select objects (about 40 MB) and one to read
+   their depth (about 50 MB). After that it needs no internet connection.
 
-On first launch the app downloads two AI models and keeps them: one to select objects (about 40 MB) and one to read
-their depth (about 50 MB). After that it needs no internet connection.
-
-To update, open *About this app* on the first step, or *Check for Updates…* in the menu next to the Apple logo. The app
-downloads the new version and opens it; drag it to Applications as before.
+To update, open *About this app* on the first step, or *Check for Updates…* in the Beamwrap menu. The app downloads the
+new version and opens it; drag it to Applications as before.
 
 ## Use it
 
@@ -120,6 +121,7 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 | 0.6 | Many masks at once from an SVG, groups, a different effect on each mask |
 | 0.7 | Your own effects from pasted shader code; corners outside the projector's picture |
 | 0.8 | Every font on the Mac; rectangles, circles, and shapes resized as a whole; copies and stacking, with see-through dark parts; moving textures; masks saved as an SVG |
+| 0.9 | The name Beamwrap, an About window, and updates from inside the app |
 
 ## What is left
 

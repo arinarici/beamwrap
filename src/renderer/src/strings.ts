@@ -1,6 +1,6 @@
 /** Every word the user sees. To add a language, add an object with the same shape. */
 const en = {
-  appName: 'Projection Mapper',
+  appName: 'Beamwrap',
   untitled: 'Untitled',
   unsaved: 'Not saved to a file yet',
   steps: { photo: 'Photo', mask: 'Mask', align: 'Align', content: 'Content' },

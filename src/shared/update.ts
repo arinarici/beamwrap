@@ -1,5 +1,5 @@
 /** Where new versions are published. */
-export const REPO = 'arinarici/projection-mapper'
+export const REPO = 'arinarici/beamwrap'
 export const CREATOR = 'arinarici'
 
 export interface Installer {
