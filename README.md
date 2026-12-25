@@ -1,7 +1,10 @@
 # Beamwrap
 
-Projection mapping for macOS that anyone can use. Take a photo, click the object, drag four corners until the light
-lands on it, and choose what it shows. Everything runs on your Mac, with no account and no cloud.
+Projection mapping for macOS that anyone can use. Take a photo, mask the objects with a click or an SVG, drag four
+corners until the light lands on them, and choose what they show. Everything runs on your Mac, with no account and no
+cloud.
+
+![How it works, as a short animation: a photo from where the projector stands, clicks that mask a guitar and boxes, an SVG that brings a mask for every book, corners dragged until the light fits, and an effect for each](docs/how-it-works.webp)
 
 | Your photo, with a mask on every book | What the projector shows |
 | --- | --- |
@@ -20,7 +23,10 @@ grew.
 
 ## What it can do
 
-- **Mask** objects with a click, a brush, or shapes with curves. Or bring in an SVG with many outlines at once.
+- **Mask** simple objects with a click. A brush, and shapes with curves, do the fine work.
+- **Import an SVG** where a click is not enough: many objects, or fine details like the books on a shelf. Every outline
+  becomes a mask of its own. No SVG yet? The app writes the request, and an AI of your choice
+  [draws it from your photo](docs/guide.md#many-objects-at-once).
 - **Align** by dragging four corners, on the Mac or right on the projected image. A bend grid is there for uneven
   surfaces, and objects in front of the wall get corners of their own.
 - **Show** 18 moving effects, images, videos, text in any font on your Mac, or plain colors.
@@ -61,7 +67,8 @@ new version and opens it; drag it to Applications as before.
 1. **Connect the projector.** In System Settings → Displays, set it to *extend*, not mirror. If it straightens its
    picture by itself (automatic keystone), turn that off: it would shift everything after you have aligned.
 2. **Photo.** Stand where the projector stands, photograph the wall or object, and drop the photo into the app.
-3. **Mask.** Click the object. Click again on parts that were missed. For walls and boxes, draw a *Shape*.
+3. **Mask.** Click the object. Click again on parts that were missed. For walls and boxes, draw a *Shape*. For many or
+   detailed objects, use *Import SVG…*.
 4. **Align.** Press *Start projecting* and drag points 1 to 4 to the same corners in real life.
 5. **Content.** Pick an effect, an image, a video or text for each mask, and play with the sliders.
 6. **Press Space** to switch between the guides and the show.
