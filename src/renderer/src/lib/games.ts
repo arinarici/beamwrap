@@ -76,11 +76,32 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
     }
   }
   if (found < 0) return vec3(0.0);
-  vec2 line = abs(g - 0.5);
-  float inner = smoothstep(0.36, 0.33, max(line.x, line.y));
-  float lit = mix(g.y > g.x ? (g.y + g.x > 1.0 ? 1.25 : 0.85) : (g.y + g.x > 1.0 ? 0.62 : 0.36), 0.92, inner);
-  vec3 tone = mix(shiftHue(uColor, float(found) / 7.0), vec3(1.0), max(lit - 0.9, 0.0) * 1.2 + (bright - 1.0) * 0.6);
-  return tone * lit * bright * smoothstep(0.495, 0.465, max(line.x, line.y));`,
+  // Every block is a cube of colored glass, lit from inside: a front, and a smaller back seen through it.
+  vec2 c = g - 0.5, lean = (q - vec2(5.0, 0.5 * room.y / size)) * vec2(0.02, 0.013), back = c + lean, corner = vec2(c.x < 0.0 ? -1.0 : 1.0,
+    c.y < 0.0 ? -1.0 : 1.0);
+  float front = max(abs(c.x), abs(c.y)), inside = 1.0 - smoothstep(0.43, 0.45, front);
+  // Its colors wander over the whole picture, like on foil that is tilted.
+  float wander = sin(q.x * 0.6 + q.y * 0.45 - t * 1.3) + 0.6 * sin(q.x * 0.35 - q.y * 0.8 + t * 0.8), foil = 0.055 * wander + 0.16 * (c.x + c.y);
+  vec3 tone = shiftHue(uColor, float(found) * 0.085 - 0.14 + foil), other = shiftHue(tone, 0.2);
+  // Red, green and blue lie a little apart at the edges.
+  vec3 rim;
+  for (int i = 0; i < 3; i++) {
+    vec2 e = abs(c + vec2(0.016 * float(i - 1), 0.0)) - 0.37;
+    float d = abs(length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - 0.06);
+    rim[i] = exp(-d * d * 2200.0) + 0.35 * exp(-d * 14.0);
+  }
+  vec2 e = abs(back) - 0.22, from = corner * 0.41, along = corner * 0.22 - lean - from;
+  float d = abs(max(e.x, e.y)), way = length(c - from - along * clamp(dot(c - from, along) / dot(along, along), 0.0, 1.0));
+  float wires = max(exp(-d * d * 2600.0), 0.7 * exp(-way * way * 3500.0)) * inside;
+  // The back is brighter than the sides, and of these the upper one is.
+  float glass = max(e.x, e.y) < 0.0 ? 0.82 : e.y > e.x ? (back.y > 0.0 ? 0.74 : 0.34) : 0.52;
+  // Fine lines run through the picture, and a bright band now and then.
+  float scan = 0.8 + 0.2 * sin((q.y + t * 0.35) * 31.4159), band = fract((q.y + 0.5 * q.x) * 0.05 - t * 0.2) - 0.5;
+  band = exp(-band * band * 90.0);
+  vec3 sum = (mix(tone, vec3(1.0), 0.18) * glass * scan + other * wires * 0.55) * inside + mix(tone, vec3(1.0), 0.45) * rim;
+  sum += mix(other, vec3(1.0), 0.45) * band * (0.42 * inside + 0.4 * rim);
+  sum = mix(sum, max(vec3(inside), rim), clamp((bright - 1.0) * 1.1, 0.0, 0.9));
+  return sum * (1.0 - smoothstep(0.47, 0.5, front));`,
 
   maze: `
   // One endless walk through a maze: at which step each cell comes, and which cell comes at each step.
