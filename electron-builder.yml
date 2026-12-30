@@ -15,5 +15,8 @@ mac:
   # No Apple Developer certificate: signed ad hoc so it runs on Apple silicon.
   identity: '-'
   hardenedRuntime: false
+  extendInfo:
+    NSAudioCaptureUsageDescription: Lets your masks follow the music this Mac plays. The sound is only measured, never recorded or sent anywhere.
+    NSMicrophoneUsageDescription: Lets your masks follow the music in the room. The sound is only measured, never recorded or sent anywhere.
 dmg:
   title: Beamwrap

@@ -385,6 +385,34 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     show: 'Show mode',
     toggle: 'Space'
   },
+  music: {
+    button: 'Music',
+    hint: 'Listen to the music that is playing',
+    title: 'Listen to music',
+    off: 'Play music in any app, then start listening. The bars show what is heard.',
+    starting: 'Waiting for macOS. It may ask for your permission.',
+    waiting: 'Listening…',
+    music: 'Hearing the music \u2713',
+    nothing: {
+      mac: 'Nothing to hear yet. Play some music on this Mac. If it stays like this, check the permission.',
+      microphone: 'Nothing to hear yet. Turn the music up, or bring the Mac closer.'
+    },
+    source: 'Listen to',
+    sources: { mac: 'This Mac', microphone: 'Microphone' },
+    ranges: { bass: 'Bass', mid: 'Mid', treble: 'Treble' },
+    start: 'Start listening',
+    stop: 'Stop listening',
+    again: 'Try again',
+    denied: {
+      mac: 'macOS does not let this app hear what the Mac plays. Turn it on in System Settings, under System Audio Recording Only, then try again.',
+      microphone: 'macOS does not let this app use the microphone. Turn it on in System Settings, then try again.'
+    },
+    missing: 'There is no microphone. Connect one, then try again.',
+    failed: 'The sound could not be opened. Try again, or listen to the other source.',
+    settings: 'Open System Settings',
+    tooOld: 'Hearing this Mac needs macOS 14.2 or newer, so it listens to the microphone.',
+    privacy: 'It only measures how loud the music is. Nothing is recorded, played back or sent anywhere.'
+  },
   errors: {
     photo: 'That file could not be opened as a photo. Try a JPG, PNG or HEIC.',
     image: 'That file could not be opened. Try a JPG, PNG or HEIC image, or an MP4 or MOV video.',

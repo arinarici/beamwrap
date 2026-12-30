@@ -17,6 +17,7 @@ import {
 } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
+import { Choice } from './Choice'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { FontFields } from './FontFields'
 import { Icon } from './Icon'
@@ -520,26 +521,5 @@ function ColorField({ label = t.content.color, value, onChange }: { label?: stri
       <span>{label}</span>
       <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
-  )
-}
-
-function Choice<T extends string>({ label, options, names, value, onChange }: {
-  label: string
-  options: T[]
-  names: Record<T, string>
-  value: T
-  onChange: (v: T) => void
-}): React.JSX.Element {
-  return (
-    <div className="field">
-      <span>{label}</span>
-      <div className="segmented" role="group" aria-label={label}>
-        {options.map((o) => (
-          <button key={o} aria-pressed={o === value} onClick={() => onChange(o)}>
-            {names[o]}
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }

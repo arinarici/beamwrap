@@ -19,7 +19,7 @@ import type { Shader } from '../../shared/shader'
 import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { SvgDrawing } from '../../shared/svg'
-import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene } from '../../shared/types'
+import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene, SoundSource } from '../../shared/types'
 import type { Photo } from './lib/photo'
 import { EMPTY_DOC } from './lib/project'
 import type { Doc, Mask } from './lib/project'
@@ -30,6 +30,16 @@ export type Step = 'photo' | 'mask' | 'align' | 'content'
 export type Tool = 'add' | 'remove' | 'brush' | 'erase' | 'shape'
 /** What the shape tool draws. */
 export type Form = 'pen' | 'rectangle' | 'circle'
+
+/** Listening to music. How loud it is goes past the store, because that changes with every picture. */
+export interface Sound {
+  source: SoundSource
+  state: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'failed'
+  /** The microphone took the place of this Mac's sound, which needs a newer macOS. */
+  instead: boolean
+  /** What there was to hear lately. It takes a while to be sure that it is nothing. */
+  hears: 'waiting' | 'music' | 'nothing'
+}
 
 interface State {
   doc: Doc
@@ -87,6 +97,7 @@ interface State {
   folded: string[]
   /** Whether the preview of the content shows where the masks are. */
   outlines: boolean
+  sound: Sound
 }
 
 export const useStore = create<State>()(() => ({
@@ -124,7 +135,8 @@ export const useStore = create<State>()(() => ({
   about: false,
   shaderDraft: null,
   folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[],
-  outlines: localStorage.getItem('outlines') !== 'off'
+  outlines: localStorage.getItem('outlines') !== 'off',
+  sound: { source: 'mac', state: 'off', instead: false, hears: 'waiting' }
 }))
 
 const get = useStore.getState

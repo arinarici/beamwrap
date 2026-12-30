@@ -120,6 +120,9 @@ export type UpdateStatus =
   | { state: 'opened'; version: string }
   | { state: 'failed'; while: 'checking' | 'downloading' }
 
+/** Where the music comes from: whatever this Mac plays, or the room. */
+export type SoundSource = 'mac' | 'microphone'
+
 export type MenuCommand = 'new' | 'open' | 'save' | 'saveAs' | 'undo' | 'redo' | 'about' | 'update'
 
 export interface LoadedPhoto {
@@ -162,6 +165,12 @@ export interface Api {
   checkForUpdate(): Promise<void>
   downloadUpdate(): Promise<void>
   onUpdateStatus(fn: (s: UpdateStatus) => void): () => void
+  /** Whether this version of macOS lets the app hear what other apps play. */
+  canHearMac(): Promise<boolean>
+  /** Resolves to whether the microphone may be used. macOS asks the first time. */
+  askMicrophone(): Promise<boolean>
+  /** Opens System Settings where the permission for this source is. */
+  openSoundSettings(source: SoundSource): Promise<void>
   outputStatus(): Promise<OutputStatus>
   openOutput(displayId: number | null): Promise<void>
   closeOutput(): Promise<void>

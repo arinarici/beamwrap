@@ -8,6 +8,7 @@ import { AlignStep } from './components/AlignStep'
 import { ContentStep } from './components/ContentStep'
 import { Icon } from './components/Icon'
 import { MaskStep } from './components/MaskStep'
+import { MusicButton } from './components/MusicPanel'
 import { PhotoStep } from './components/PhotoStep'
 import { connectAutosave } from './lib/autosave'
 import { holdsSvg, takeOutlines, takeSvgFile } from './lib/outlines'
@@ -347,6 +348,7 @@ function OutputBar({ mode, showMode }: { mode: 'align' | 'show'; showMode: boole
           {!projectors.length && <p className="muted">{t.output.none}</p>}
         </>
       )}
+      {showMode && <MusicButton />}
       {showMode && (
         <div className="segmented mode">
           <button aria-pressed={mode === 'align'} onClick={() => set({ mode: 'align' })}>

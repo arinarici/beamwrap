@@ -8,6 +8,7 @@ import * as files from './files'
 import { OLD_NAME, adoptOldFiles } from './formerly'
 import { serveVideo } from './media'
 import { downloadModel, modelStatus, serveModel } from './models'
+import { serveSound } from './sound'
 import { checkForUpdate, downloadUpdate, updateStatus } from './update'
 
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
@@ -317,6 +318,7 @@ void app.whenReady().then(() => {
   protocol.handle('media', serveVideo)
   buildMenu()
   registerIpc()
+  serveSound(() => control)
   createControl()
   screen.on('display-added', onDisplaysChanged)
   screen.on('display-removed', onDisplaysChanged)
