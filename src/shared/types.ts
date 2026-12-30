@@ -3,6 +3,7 @@ import type { Quad } from './geometry'
 import type { Member } from './group'
 import type { DistanceField } from './mask'
 import type { ModelName } from './models'
+import type { Lamp } from './react'
 import type { Relief } from './relief'
 import type { Shader } from './shader'
 import type { Shape } from './shape'
@@ -49,6 +50,8 @@ export interface MaskInfo extends Aligned, Member {
 export interface SceneMask extends MaskInfo {
   /** Where the content's corners go in the photo. Null while the mask is empty. */
   frame: Quad | null
+  /** How the music lights it. Null while it does not react. */
+  lamp: Lamp | null
 }
 
 export type Mode = 'align' | 'show'
@@ -77,6 +80,8 @@ export type ToOutput =
   | { type: 'relief'; id: string; relief: Relief }
   | { type: 'shader'; id: string; shader: Shader }
   | { type: 'scene'; scene: Scene }
+  /** How loud each band is, many times a second. Null while nothing listens. */
+  | { type: 'sound'; levels: number[] | null }
 
 /** Projector to control panel. */
 export type FromOutput =

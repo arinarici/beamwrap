@@ -3,11 +3,12 @@ import { EFFECTS, isSurfaceEffect, isValidItem, mixAt } from '../src/shared/cont
 import type { Content, Item } from '../src/shared/content'
 import { blocksOf, inGroup, restack, shownItems, tidyGroups } from '../src/shared/group'
 import type { Group, Member } from '../src/shared/group'
+import { STILL } from '../src/shared/react'
 
 const effect = (more = {}): Content => ({ kind: 'effect', effect: 'waves', color: '#35c8ff', speed: 70, intensity: 60, size: 20, ...more })
 const item = (id: string, content = effect()): Item => ({ id, content, duration: 10, transition: 'fade', layer: 0 })
-const mask = (id: string, group: string | null, ...items: Item[]): Member => ({ id, group, items })
-const group = (id: string, ...items: Item[]): Group => ({ id, name: id, items, whole: false })
+const mask = (id: string, group: string | null, ...items: Item[]): Member => ({ id, group, items, reaction: STILL, exception: null })
+const group = (id: string, ...items: Item[]): Group => ({ id, name: id, items, whole: false, reaction: STILL })
 
 describe('groups', () => {
   it('show their content on every mask that has none of its own', () => {
@@ -56,6 +57,18 @@ describe('groups', () => {
     const doc = { masks: [mask('a', 'g'), mask('b', null), mask('c', 'g'), mask('d', null)], groups: [group('g')] }
     expect(tidyGroups(doc).masks.map((m) => m.id)).toEqual(['b', 'a', 'c', 'd'])
     expect(tidyGroups(doc).groups).toEqual(doc.groups)
+  })
+  it('leave a mask with a reaction it can have alone', () => {
+    const equalizer = { ...STILL, mode: 'equalizer', part: 'bass', direction: 'up', rest: 25 } as const
+    const together = { ...STILL, mode: 'together', part: 'bass', rest: 25 }
+    const masks = [mask('a', 'g'), mask('b', 'g'), { ...mask('c', 'g'), exception: 'off' as const }, mask('d', null)]
+    const doc = { masks, groups: [{ ...group('g'), reaction: equalizer }, group('h')] }
+    const next = inGroup(doc, 'h', ['a', 'c', 'd'])
+    expect(next.masks.map((m) => m.reaction)).toEqual([together, STILL, STILL, STILL])
+    expect(next.masks.map((m) => m.exception)).toEqual([null, null, null, null])
+    // The last one of a group is left alone as well.
+    expect(tidyGroups(next).masks.map((m) => [m.id, m.group, m.reaction.mode])).toContainEqual(['b', null, 'together'])
+    expect(inGroup(doc, 'g', ['a', 'b', 'c', 'd']).masks.slice(0, 3)).toEqual(masks.slice(0, 3))
   })
   it('are checked when read from a file', () => {
     const ok = (content: Content): boolean => isValidItem(item('a', content), () => true)

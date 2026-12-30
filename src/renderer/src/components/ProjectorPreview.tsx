@@ -1,10 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { surfaceOf } from '../../../shared/align'
+import { BANDS, rangeOf } from '../../../shared/bands'
 import { reachOf, surfaceLines, surfacePoints } from '../../../shared/surface'
 import type { DrawItem } from '../lib/gl'
 import { allItems, isAnimated, projectorItems } from '../lib/scene'
+import { levelsNow } from '../lib/sound'
 import { currentScene, currentSurface, distanceField, dragPoint, goTo, set, useStore } from '../store'
 import { t } from '../strings'
+import { RANGE_COLOR } from './Bands'
 import { PictureOverlay } from './PictureOverlay'
 import { PointsOverlay } from './PointsOverlay'
 import { SceneCanvas } from './SceneCanvas'
@@ -39,7 +42,17 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
     [doc.images]
   )
   const scene = currentScene(state)
-  // Only here, not on the projector: where the masks are, so that there is something to line content up with…
+  // Only here, not on the projector: for a moment, which part of the music each mask of an equalizer follows. Those
+  // that take more to light up are darker…
+  const tones = scene.masks.flatMap((m): DrawItem[] => {
+    // A mask without a group has null there as well.
+    const at = state.tones && m.group === state.tones && mode === 'show' && step === 'content' && m.visible && m.lamp && surfaceOf(m, scene)
+    if (!at) return []
+    const { low, high, from } = m.lamp!
+    const color = high - low < 1 ? RANGE_COLOR[rangeOf(Math.floor(((low + high) / 2) * BANDS))] : '#ffffff'
+    return [{ kind: 'mask', id: m.id, surface: at, color, grow: m.grow, feather: 0, fill: 1, light: 1 - 0.75 * from, outline: 0 }]
+  })
+  // …where the masks are, so that there is something to line content up with…
   const outlines = scene.masks.flatMap((m): DrawItem[] => {
     const at = state.outlines && mode === 'show' && step === 'content' && m.visible && surfaceOf(m, scene)
     return at ? [{ kind: 'mask', id: m.id, surface: at, color: m.color, grow: m.grow, feather: 0, fill: 0, outline: 4 }] : []
@@ -69,7 +82,7 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
                 shaders={doc.shaders}
                 reliefs={state.reliefs}
                 upcoming={allItems(scene)}
-                items={(now) => [...projectorItems(scene, now), ...outlines, ...marks]}
+                items={(now) => [...projectorItems(scene, now, levelsNow()), ...tones, ...outlines, ...marks]}
                 animated={isAnimated(scene)}
               />
               {mode === 'show' && step === 'content' && <PictureOverlay size={size} scene={scene} fields={fields} />}

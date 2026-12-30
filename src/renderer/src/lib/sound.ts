@@ -1,4 +1,5 @@
-import { hear, loudness, newEar } from '../../../shared/bands'
+import { fallOf, hear, loudness, newEar } from '../../../shared/bands'
+import { reacts, sharpened } from '../../../shared/react'
 import type { SoundSource } from '../../../shared/types'
 import { set, useStore } from '../store'
 import type { Sound } from '../store'
@@ -15,12 +16,22 @@ let end: (() => void) | null = null
 /** Counts the starts, so that a slow one does not take over from a newer one. */
 let latest = 0
 
-const listeners = new Set<(levels: number[]) => void>()
+type Listener = (levels: number[] | null) => void
+const listeners = new Set<Listener>()
+let levels: number[] | null = null
 
-/** Calls back many times a second with how much each band is lit, 0..1. */
-export function onLevels(fn: (levels: number[]) => void): () => void {
+/** How much each band is lit right now, 0..1, or null while nothing listens. */
+export const levelsNow = (): number[] | null => levels
+
+/** Calls back many times a second with the same. */
+export function onLevels(fn: Listener): () => void {
   listeners.add(fn)
   return () => void listeners.delete(fn)
+}
+
+function tell(next: number[] | null): void {
+  levels = next
+  for (const fn of listeners) fn(next)
 }
 
 const put = (patch: Partial<Sound>): void => set({ sound: { ...useStore.getState().sound, ...patch } })
@@ -75,12 +86,15 @@ function listen(track: MediaStreamTrack, source: SoundSource): void {
   let last = performance.now()
   let heardAt = last
   let hasHeard = false
+  /** What the light has yet to show, when it waits for the loudspeakers. */
+  let waiting: { at: number; levels: number[] }[] = []
 
   const measure = (): void => {
     const now = performance.now()
     analyser.getFloatFrequencyData(spectrum)
+    const { sensitivity, fade, delay } = useStore.getState().doc.sound
     const loud = loudness(spectrum, context.sampleRate)
-    ear = hear(ear, loud, (now - last) / 1000, FLOOR[source])
+    ear = hear(ear, loud, (now - last) / 1000, FLOOR[source], fallOf(fade))
     last = now
     if (loud.some((d) => d > FLOOR[source])) {
       heardAt = now
@@ -88,7 +102,12 @@ function listen(track: MediaStreamTrack, source: SoundSource): void {
     }
     const hears = now - heardAt > PATIENCE * 1000 ? 'nothing' : hasHeard ? 'music' : 'waiting'
     if (hears !== useStore.getState().sound.hears) put({ hears })
-    for (const fn of listeners) fn(ear.levels)
+    waiting.push({ at: now, levels: sharpened(ear.levels, sensitivity) })
+    const due = waiting.findLastIndex((w) => w.at <= now - delay)
+    // None is that old yet, so there is nothing to show.
+    if (due < 0) return
+    tell(waiting[due].levels)
+    waiting = waiting.slice(due)
   }
   const timer = setInterval(measure, 1000 / 60)
 
@@ -97,7 +116,7 @@ function listen(track: MediaStreamTrack, source: SoundSource): void {
     track.onended = null
     track.stop()
     void context.close()
-    for (const fn of listeners) fn(newEar().levels)
+    tell(null)
   }
   track.onended = () => {
     // It worked before, so this is another loudspeaker or microphone, not a missing permission.
@@ -105,4 +124,26 @@ function listen(track: MediaStreamTrack, source: SoundSource): void {
     stopSound()
     put({ state: 'denied' })
   }
+}
+
+/** Listens while something reacts to the music, unless someone turned that off. */
+export function connectSound(): () => void {
+  let did = false
+  /** Whether it started by itself. Then it also stops by itself. */
+  let own = false
+  const follow = (): void => {
+    const { doc, sound } = useStore.getState()
+    const does = doc.masks.some((m) => reacts(m, doc.groups))
+    if (does === did) return
+    did = does
+    if (does && sound.state === 'off') {
+      own = true
+      void startSound(sound.source)
+    } else if (!does && own) {
+      own = false
+      stopSound()
+    }
+  }
+  follow()
+  return useStore.subscribe(follow)
 }

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { blocksOf } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
+import { reacts } from '../../../shared/react'
 import type { Mask } from '../lib/project'
 import { endDrag, moveMasks, set, toggleChoice, toggleGroup, useStore } from '../store'
 import { t } from '../strings'
@@ -72,6 +73,7 @@ export function MaskList({ look, onPick, onPickGroup, choosing, children }: {
     const ticked = choosing && masks.filter((m) => choosing.includes(m.id)).length
     const isOpen = !!group && openGroups.includes(group.id)
     const { id, name } = group ?? masks[0]
+    const follows = group ? group.reaction.mode !== 'off' : reacts(masks[0], doc.groups)
     return (
       <li
         key={id}
@@ -111,6 +113,11 @@ export function MaskList({ look, onPick, onPickGroup, choosing, children }: {
           {ticked !== undefined ? <i className="tick" /> : !group && <i style={{ background: masks[0].color }} />}
           <span>{name}</span>
           {group && <small>{masks.length}</small>}
+          {follows && (
+            <em role="img" aria-label={t.react.reacts} title={t.react.reacts}>
+              <Icon name="music" />
+            </em>
+          )}
         </button>
         {!choosing && children?.(masks, group)}
       </li>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyHistory, record, redo, undo } from '../src/shared/history'
 import {
   ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, emptyLayers, isFilled, maskCorners, outline, paintStroke, removeSpecks,
+  shownBox,
   signedDistance
 } from '../src/shared/mask'
 import { rectQuad } from '../src/shared/geometry'
@@ -99,6 +100,21 @@ function bruteDistance(m: ReturnType<typeof emptyLayers>, x: number, y: number):
 }
 
 describe('signed distance', () => {
+  it('leaves nothing out of the box a mask can show in', () => {
+    for (const [x0, y0] of [[150, 160], [0, 160], [260, 0]]) {
+      const m = emptyLayers(300, 320)
+      for (let y = y0; y < y0 + 30; y++) for (let x = x0; x < x0 + 40; x++) m.shapes[y * 300 + x] = 1
+      const field = signedDistance(m)
+      for (const [grow, feather] of [[0, 0], [40, 80], [-40, 10], [12, 30]]) {
+        const box = shownBox(field, grow, feather, m)
+        for (let y = 0; y < 320; y++)
+          for (let x = 0; x < 300; x++)
+            if (distanceAt(field, x, y) - grow < feather / 2 + 14)
+              expect(x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height, `${x},${y} with ${grow} and ${feather}`).toBe(true)
+        if (x0 && y0 && !feather) expect(box.width).toBeLessThan(80)
+      }
+    }
+  })
   it('matches a brute-force search', () => {
     const w = 24
     const m = paintStroke(emptyLayers(w, w), [{ x: 6, y: 8 }, { x: 15, y: 12 }], 3, ADD)

@@ -17,6 +17,7 @@ import { dropContent } from './lib/pick'
 import { EMPTY_DOC, deserialize, serialize } from './lib/project'
 import { connectReliefs } from './lib/reliefs'
 import { loadShaders } from './lib/shaders'
+import { connectSound } from './lib/sound'
 import { connectOutput } from './lib/sync'
 import { currentOwner, goTo, loadDoc, nudge, nudgeItem, redoChange, removeItem, set, setOutput, setPhoto, toggleMode, undoChange, useStore } from './store'
 import type { Step } from './store'
@@ -140,7 +141,8 @@ export function App(): React.JSX.Element {
       window.api.onOutputStatus(setOutput),
       window.api.onModelStatus(({ name, status }) => setModel(name, status)),
       connectOutput(handleKey),
-      connectReliefs()
+      connectReliefs(),
+      connectSound()
     ]
     void window.api.outputStatus().then(setOutput)
     void fetchModels()

@@ -2,6 +2,7 @@ import { isPicture, isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../s
 import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
+import { shownBox } from '../../../shared/mask'
 import type { DistanceField } from '../../../shared/mask'
 import { direction, pictureBox, textBox, textRoom, turnedRoom } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
@@ -30,6 +31,8 @@ export interface ContentDraw {
   local: number
   /** Lets lower layers show through the dark parts of an effect. */
   seeThrough: boolean
+  /** How brightly the music lights it, 0..1. */
+  light: number
 }
 
 /** One item taking over from another in the same layer. */
@@ -53,6 +56,8 @@ export type DrawItem =
       feather: number
       /** 0..1 */
       fill: number
+      /** How brightly the music lights it, 0..1. All of it unless said otherwise. */
+      light?: number
       /** Line width in canvas pixels, 0 for none. */
       outline: number
     }
@@ -111,7 +116,7 @@ uniform mat3 uFrame;
 uniform vec3 uColor;
 uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
-uniform float uPictureAspect, uShift, uShade;
+uniform float uPictureAspect, uShift, uShade, uLight;
 uniform float uTiles;
 uniform vec2 uTurn, uSpin, uRoom, uRun;
 uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross, uDyed;
@@ -188,7 +193,7 @@ ${skip ? '  if (a <= 0.0) discard;' : ''}
     float lit = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     color = mix(uColor * lit, vec3(1.0), pow(lit, 5.0) * 0.45);
   }
-  color = clamp(color * uIntensity, 0.0, 1.0);
+  color = clamp(color * uIntensity, 0.0, 1.0) * uLight;
   if (uSeeThrough) cover = max(color.r, max(color.g, color.b));
   outColor = vec4(color, cover) * a;
 }
@@ -583,12 +588,15 @@ export class SceneRenderer {
       gl.uniform1i(at('uIsPhoto'), item.kind === 'photo' ? 1 : 0)
       gl.uniform1f(at('uOpacity'), item.kind === 'photo' ? item.opacity : item.fill)
       if (item.kind === 'mask') {
-        gl.uniform3f(at('uColor'), ...parseColor(item.color))
+        const { light = 1 } = item
+        const [r, g, b] = parseColor(item.color)
+        gl.uniform3f(at('uColor'), r * light, g * light, b * light)
         gl.uniform1f(at('uGrow'), item.grow)
         gl.uniform1f(at('uFeather'), item.feather)
         gl.uniform1f(at('uOutline'), item.outline)
       }
-      this.triangles()
+      // An outline can be wide in the photo's pixels, so it gets all the room there is.
+      this.triangles(photo, mask && (item.kind === 'mask' && !item.outline ? shownBox(mask.source, item.grow, item.feather, photo) : mask.source))
     }
     this.pool.rest(usedItems)
     for (const [key, { texture }] of this.texts)
@@ -620,7 +628,7 @@ export class SceneRenderer {
     }
     for (const { x, y, width, height, id, content } of tiles) {
       gl.viewport(x, size.height - y - height, width, height)
-      const draw = { itemId: id, content, local: 0, grow: 0, feather: 0, seeThrough: false }
+      const draw = { itemId: id, content, local: 0, grow: 0, feather: 0, seeThrough: false, light: 1 }
       this.content(draw, WHOLLY, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, this.sample, now, new Set())
     }
   }
@@ -638,7 +646,7 @@ export class SceneRenderer {
 
   /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
   private content(
-    item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough'>,
+    item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough' | 'light'>,
     mix: Mix, frame: Mat3, aspect: number, 
     mask: { source: DistanceField; texture: WebGLTexture; photo: Size; height: number } | null,
     relief: { source: Relief; texture: WebGLTexture } | undefined, now: number, usedTexts: Set<string>
@@ -727,9 +735,11 @@ export class SceneRenderer {
     gl.uniform1i(at('uWipe'), mix.wipe ? 1 : 0)
     gl.uniform1i(at('uLeaving'), mix.leaving ? 1 : 0)
     gl.uniform1i(at('uSeeThrough'), item.seeThrough ? 1 : 0)
+    gl.uniform1f(at('uLight'), item.light)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, mask?.texture ?? this.blank)
-    this.triangles()
+    if (mask) this.triangles(mask.photo, shownBox(mask.source, item.grow, item.feather, mask.photo))
+    else this.triangles()
   }
 
   private setParams({ at }: Program, params: Param[], values: Record<string, ParamValue>): void {
@@ -830,8 +840,17 @@ export class SceneRenderer {
     this.triangles()
   }
 
-  private triangles(): void {
-    this.gl.drawElements(this.gl.TRIANGLES, STEPS * STEPS * 6, this.gl.UNSIGNED_SHORT, 0)
+  /** Draws the whole mesh, or only what covers a part of the photo. With many small masks that is far less work. */
+  private triangles(photo?: Size, part?: { x: number; y: number; width: number; height: number }): void {
+    const { gl } = this
+    if (!photo || !part) return gl.drawElements(gl.TRIANGLES, STEPS * STEPS * 6, gl.UNSIGNED_SHORT, 0)
+    const cells = (from: number, length: number, all: number): [number, number] => [
+      Math.max(Math.floor((from / all) * STEPS), 0), Math.min(Math.ceil(((from + length) / all) * STEPS), STEPS)
+    ]
+    const [left, right] = cells(part.x, part.width, photo.width)
+    const [top, bottom] = cells(part.y, part.height, photo.height)
+    if (right <= left) return
+    for (let y = top; y < bottom; y++) gl.drawElements(gl.TRIANGLES, (right - left) * 6, gl.UNSIGNED_SHORT, (y * STEPS + left) * 6 * 2)
   }
 
   private place(surface: Surface, photo: Size): void {

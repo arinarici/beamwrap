@@ -1,5 +1,6 @@
 import { isUsableQuad, rectQuad } from './geometry'
 import type { Pt, Quad } from './geometry'
+import type { Size } from './surface'
 
 /**
  * A mask is three layers the size of the photo: what the AI found and what was
@@ -234,12 +235,28 @@ const REACH = MAX_GROW + MAX_FEATHER / 2 + 16
 const FAR = 1e4
 
 /** Distances to a mask's edge, for the part of the photo that starts at `x`, `y`. Everything else is far outside. */
-export interface DistanceField {
+export interface DistanceField extends Box {
+  data: Float32Array
+}
+
+/** A part of the photo, in its pixels. */
+interface Box {
   x: number
   y: number
   width: number
   height: number
-  data: Float32Array
+}
+
+/**
+ * The part of the photo where a mask can show with these settings. The field covers what the sliders could need at
+ * their ends. Sides that end with the photo stay, because there it is not known how much of that was cut off.
+ */
+export function shownBox({ x, y, width, height }: DistanceField, grow: number, feather: number, photo: Size): Box {
+  const spare = MAX_GROW - Math.max(grow, 0) + (MAX_FEATHER - feather) / 2
+  const [left, top] = [x > 0 ? x + spare : 0, y > 0 ? y + spare : 0]
+  const right = x + width < photo.width ? x + width - spare : photo.width
+  const bottom = y + height < photo.height ? y + height - spare : photo.height
+  return { x: left, y: top, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) }
 }
 
 /** Distance at a pixel of the photo: negative inside the mask, positive outside. */

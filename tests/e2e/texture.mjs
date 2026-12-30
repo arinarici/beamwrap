@@ -114,7 +114,7 @@ await new Session().run(async (s) => {
   s.ok('white parts take a color, black stays black, and another image keeps the settings')
 
   const saved = await s.save()
-  assert.equal(saved.version, 15)
+  assert.equal(saved.version, 16)
   await s.dialogs(s.project)
   await s.menu('Open…')
   await projector.waitForTimeout(800)

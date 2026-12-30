@@ -39,9 +39,11 @@ grew.
 - **Follow the shape.** The app reads depth from your photo, so patterns sink into hollows and rise over bumps.
 - **Combine.** Layers, a timeline with fades, masks split into parts, groups, and masks that let the ones behind them
   shine through.
+- **React to music.** Masks light up with what your Mac plays or what the microphone hears: all together, or as an
+  [equalizer](docs/guide.md#react-to-music) made of the bricks, books or boxes in front of you.
 - **Make your own effects** from the answer of an AI, or from Shadertoy, three.js, ISF and plain GLSL code.
-- **Stay offline.** After the first launch it needs no internet connection, and it never sends your photo anywhere. Only
-  *Check for updates* asks GitHub for a newer version, and only when you click it.
+- **Stay offline.** After the first launch it needs no internet connection, and it never sends your photo anywhere. Music
+  is only measured, never recorded. Only *Check for updates* asks GitHub for a newer version, and only when you click it.
 
 | Align it | Choose what it shows |
 | --- | --- |
@@ -84,7 +86,7 @@ move to another Mac.
 
 The [guide](docs/guide.md) has the rest: [shapes](docs/guide.md#shapes),
 [several things in one mask](docs/guide.md#several-things-in-one-mask),
-[many objects at once](docs/guide.md#many-objects-at-once), [your own effects](docs/guide.md#your-own-effects) and all
+[many objects at once](docs/guide.md#many-objects-at-once), [music](docs/guide.md#react-to-music), [your own effects](docs/guide.md#your-own-effects) and all
 the [keys](docs/guide.md#keys).
 
 ## Develop
@@ -112,11 +114,12 @@ npm run dev
   `shape.ts` (drawn outlines), `svg.ts` (outlines from and to a drawing), `mask.ts` (layers, brush, distance
   field), `trace.ts` (from pixels to an outline), `content.ts` (what a mask shows and when), `shader.ts` (reads pasted shader code), `place.ts` (where a picture sits
   in its mask), `fonts.ts` (font families and their styles), `relief.ts` (from depth to the way a surface faces and how patterns bend over it),
+  `bands.ts` (how loud each part of the music is), `react.ts` (how brightly that lights each mask),
   `history.ts` (undo), `update.ts` (where new versions come from, and who made the app).
 - `src/main`: windows, displays, files, video streaming, model download, updates.
 - `src/renderer/src`: control panel (`App.tsx`), projector window (`output.tsx`), WebGL drawing
   (`lib/gl.ts`), effects (`lib/effects.ts`), trying and keeping pasted ones (`lib/shaders.ts`), smart selection (`lib/segment.worker.ts`),
-  depth (`lib/depth.worker.ts`), all interface text (`strings.ts`).
+  depth (`lib/depth.worker.ts`), listening to music (`lib/sound.ts`), all interface text (`strings.ts`).
 
 To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
 `src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders. Effects can read
@@ -135,6 +138,7 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 | 0.7 | Your own effects from pasted shader code; corners outside the projector's picture |
 | 0.8 | Every font on the Mac; rectangles, circles, and shapes resized as a whole; copies and stacking, with see-through dark parts; moving textures; masks saved as an SVG |
 | 0.9 | The name Beamwrap, an About window, and updates from inside the app |
+| Next | Masks that react to music, together or as an equalizer; many masks run much more smoothly |
 
 ## What is left
 

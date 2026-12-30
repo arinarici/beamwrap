@@ -1,5 +1,7 @@
 import { mixAt } from './content'
 import type { Item } from './content'
+import { reactionAlone } from './react'
+import type { Reacting, Reaction } from './react'
 
 /** Masks that show the same content, unless they have some of their own. */
 export interface Group {
@@ -8,13 +10,12 @@ export interface Group {
   items: Item[]
   /** One picture across all its masks, instead of one in each. */
   whole: boolean
+  /** How its masks follow the music. */
+  reaction: Reaction
 }
 
-/** The part of a mask that says what it shows. */
-export interface Member {
-  id: string
-  /** Id of its group. */
-  group: string | null
+/** The part of a mask that says what it shows, and how. */
+export interface Member extends Reacting {
   /** Its own content. */
   items: Item[]
 }
@@ -49,14 +50,23 @@ export function shownItems<M extends Member>(mask: M, { masks, groups }: Grouped
 export const ownCopy = <M extends Member>(mask: M, doc: Grouped<M>): Item[] =>
   shownItems(mask, doc).map((i) => ({ ...i, id: crypto.randomUUID() }))
 
+/** What a mask takes with it when it leaves its group: it goes on showing and reacting much as it did. */
+function onItsOwn<M extends Member>(mask: M, doc: Grouped<M>, keeps = shownGroup(mask, doc.groups) !== null): M {
+  const group = doc.groups.find((g) => g.id === mask.group)
+  return {
+    ...mask, group: null, exception: null, items: keeps ? ownCopy(mask, doc) : mask.items,
+    reaction: group ? reactionAlone(mask, group.reaction) : mask.reaction
+  }
+}
+
 /** Makes these masks, and no others, the members of a group. Masks that leave it, or another group, go on showing what they showed. */
 export function inGroup<M extends Member, D extends Grouped<M>>(doc: D, id: string, members: string[]): D {
   const target = doc.groups.find((g) => g.id === id)
   const masks = doc.masks.map((m) => {
     const joins = members.includes(m.id)
     if (joins === (m.group === id)) return m
-    const keeps = shownGroup(m, doc.groups) && !(joins && target?.items.length)
-    return { ...m, group: joins ? id : null, items: keeps ? ownCopy(m, doc) : m.items }
+    const keeps = shownGroup(m, doc.groups) !== null && !(joins && target?.items.length)
+    return { ...onItsOwn(m, doc, keeps), group: joins ? id : null }
   })
   return { ...doc, masks }
 }
@@ -98,7 +108,7 @@ export function tidyGroups<M extends Member, D extends Grouped<M>>(doc: D): D {
   const isWhole = groups.length === doc.groups.length && !doc.masks.some(isLost)
   const kept = isWhole
     ? doc.masks
-    : doc.masks.map((m) => (isLost(m) ? { ...m, group: null, items: shownGroup(m, doc.groups) ? ownCopy(m, doc) : m.items } : m))
+    : doc.masks.map((m) => (isLost(m) ? onItsOwn(m, doc) : m))
   const masks = drawnOrder(blocksOf(kept), kept)
   return isWhole && masks === doc.masks ? doc : { ...doc, masks, groups }
 }

@@ -45,6 +45,9 @@ export function loudness(spectrum: Float32Array, sampleRate: number): number[] {
   })
 }
 
+/** Seconds for light to fade, for a setting from 0, right away, to 100, slowly. */
+export const fallOf = (fade: number): number => FALL * 6 ** ((fade - 50) / 50)
+
 /** What has been heard so far. */
 export interface Ear {
   /** How much each band is lit, 0..1. */
@@ -60,14 +63,14 @@ const towards = (from: number, to: number, seconds: number, pace: number): numbe
 
 /**
  * Hears the next moment. Every band is measured against how loud it gets in this music, so quiet music lights up as
- * much as loud music does. Below `floor`, in decibels, it is only noise.
+ * much as loud music does. Below `floor`, in decibels, it is only noise. `fall` is how many seconds light takes to fade.
  */
-export function hear(ear: Ear, loud: number[], seconds: number, floor: number): Ear {
+export function hear(ear: Ear, loud: number[], seconds: number, floor: number, fall = FALL): Ear {
   const tops = ear.tops.map((top, i) => (loud[i] > top ? towards(Math.max(top, floor), loud[i], seconds, STARTLE) : Math.max(top - ADAPT * seconds, SILENCE)))
   const quietest = Math.max(floor, Math.max(...tops) - SPREAD)
   const levels = ear.levels.map((level, i) => {
     const now = share(1 + (loud[i] - Math.max(tops[i], quietest)) / RANGE) * share((loud[i] - floor) / CLEAR)
-    return towards(level, now, seconds, now > level ? RISE : FALL)
+    return towards(level, now, seconds, now > level ? RISE : fall)
   })
   return { levels, tops }
 }

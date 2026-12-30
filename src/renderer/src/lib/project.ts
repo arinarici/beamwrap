@@ -8,6 +8,8 @@ import { ADD, KEEP, isFilled, maskCorners, outline } from '../../../shared/mask'
 import type { MaskLayers } from '../../../shared/mask'
 import { corner, encloses, fillShapes } from '../../../shared/shape'
 import type { Shape } from '../../../shared/shape'
+import { STILL_SOUND, readException, readReaction, readSound } from '../../../shared/react'
+import type { SoundSettings } from '../../../shared/react'
 import { isShader } from '../../../shared/shader'
 import type { Shader } from '../../../shared/shader'
 import type { Size, Surface } from '../../../shared/surface'
@@ -28,9 +30,13 @@ export interface Doc {
   images: Record<string, Photo>
   /** Effects made from pasted code, by id. */
   shaders: Record<string, Shader>
+  sound: SoundSettings
 }
 
-export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null, images: {}, shaders: {} }
+export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null, images: {}, shaders: {}, sound: STILL_SOUND }
+
+/** What masks did not have from the start. */
+type Later = 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through' | 'reaction' | 'exception'
 
 /**
  * Version 1 had no `shapes`: drawn outlines were stored as brush work.
@@ -47,15 +53,16 @@ export const EMPTY_DOC: Doc = { photo: null, masks: [], groups: [], shared: null
  * Version 12 had no `through` on masks.
  * Version 13 had no `tiles`, `runX`, `runY` and `color` on images and videos.
  * Version 14 had no `file` on the photo.
+ * Version 15 had no `sound`, nor `reaction` on masks and groups, nor `exception` on masks.
  */
 interface ProjectFile {
   /** The app's first name. It stays, so that every project opens in every version that can read it. */
   app: 'projection-mapper'
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
   photo: { name: string; data: string; file?: Size } | null
-  masks: (Omit<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'> &
-    Partial<Pick<MaskInfo, 'shapes' | 'items' | 'part' | 'follows' | 'group' | 'through'>> & { auto: string; edits: string })[]
-  groups?: Group[]
+  masks: (Omit<MaskInfo, Later> & Partial<Pick<MaskInfo, Later>> & { auto: string; edits: string })[]
+  groups?: (Omit<Group, 'reaction'> & Partial<Pick<Group, 'reaction'>>)[]
+  sound?: SoundSettings
   images?: Record<string, { name: string; data: string }>
   shaders?: Record<string, Shader>
   shared: Surface | null
@@ -90,7 +97,7 @@ export async function serialize(doc: Doc): Promise<string> {
   const ids = used(doc)
   const file: ProjectFile = {
     app: 'projection-mapper',
-    version: 15,
+    version: 16,
     photo: doc.photo && { name: doc.photo.name, data: doc.photo.data.toBase64(), file: doc.photo.file },
     masks: await Promise.all(
       doc.masks.map(async ({ layers, ...info }) => ({
@@ -101,6 +108,7 @@ export async function serialize(doc: Doc): Promise<string> {
     ),
     groups: doc.groups,
     shared: doc.shared,
+    sound: doc.sound,
     images: Object.fromEntries(
       [...ids].flatMap((id) => {
         const image = doc.images[id]
@@ -154,7 +162,7 @@ function recoverShape(layers: MaskLayers): Shape | null {
 /** Throws on anything that is not a complete project. */
 export async function deserialize(text: string): Promise<Doc> {
   const file = JSON.parse(text) as ProjectFile
-  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(file.version)) throw new Error('Unknown format')
+  if (file.app !== 'projection-mapper' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(file.version)) throw new Error('Unknown format')
   if (!file.photo) return EMPTY_DOC
   const { file: size } = file.photo
   if (size && ![size.width, size.height].every((v) => Number.isInteger(v) && v > 0)) throw new Error('Bad photo')
@@ -174,10 +182,10 @@ export async function deserialize(text: string): Promise<Doc> {
   const checkItems = (items: Item[]): void => {
     if (!items.every((i) => isValidItem(i, (kind, id) => id in (kind === 'image' ? images : shaders)))) throw new Error('Bad content')
   }
-  const groups = (file.groups ?? []).map(({ id, name, items, whole }): Group => {
+  const groups = (file.groups ?? []).map(({ id, name, items, whole, reaction }): Group => {
     if (typeof id !== 'string' || typeof name !== 'string' || typeof whole !== 'boolean') throw new Error('Bad group')
     checkItems(items)
-    return { id, name, items, whole }
+    return { id, name, items, whole, reaction: readReaction(reaction) }
   })
   // Most masks have a blank layer or two. Layers never change in place, so equal ones can be the same.
   const unpacked = new Map<string, Promise<Uint8Array>>()
@@ -186,7 +194,11 @@ export async function deserialize(text: string): Promise<Doc> {
     return unpacked.get(text)!
   }
   const masks = await Promise.all(
-    file.masks.map(async ({ auto, edits, shapes = [], items: saved = [], part = null, follows = null, group = null, through = false, ...info }): Promise<Mask> => {
+    file.masks.map(async ({
+      auto, edits, shapes = [], items: saved = [], part = null, follows = null, group = null, through = false,
+      reaction: savedReaction, exception: savedException, ...rest
+    }): Promise<Mask> => {
+      const info = { ...rest, reaction: readReaction(savedReaction), exception: readException(savedException) }
       checkSurface(info.own)
       if (typeof through !== 'boolean') throw new Error('Bad mask')
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
@@ -220,5 +232,5 @@ export async function deserialize(text: string): Promise<Doc> {
       }
     })
   )
-  return tidyGroups({ photo, masks: relink(masks, masks), groups, shared: file.shared, images, shaders })
+  return tidyGroups({ photo, masks: relink(masks, masks), groups, shared: file.shared, images, shaders, sound: readSound(file.sound) })
 }

@@ -12,11 +12,13 @@ import { ADD, ERASE, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline,
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
 import { CENTRED, allowedStep, placeOf, withPlace, withTurn } from '../../shared/place'
+import { STILL, directionOf, lampsOf } from '../../shared/react'
+import type { Exception, Lamp, Reaction, SoundSettings, Spot } from '../../shared/react'
 import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
 import type { PenPoint, Shape } from '../../shared/shape'
 import type { Shader } from '../../shared/shader'
-import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints } from '../../shared/surface'
+import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfacePoints, warper } from '../../shared/surface'
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { SvgDrawing } from '../../shared/svg'
 import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene, SoundSource } from '../../shared/types'
@@ -98,6 +100,8 @@ interface State {
   /** Whether the preview of the content shows where the masks are. */
   outlines: boolean
   sound: Sound
+  /** Group whose masks show for a moment which part of the music each of them follows. */
+  tones: string | null
 }
 
 export const useStore = create<State>()(() => ({
@@ -136,7 +140,8 @@ export const useStore = create<State>()(() => ({
   shaderDraft: null,
   folded: JSON.parse(localStorage.getItem('folded') ?? '[]') as string[],
   outlines: localStorage.getItem('outlines') !== 'off',
-  sound: { source: 'mac', state: 'off', instead: false, hears: 'waiting' }
+  sound: { source: 'mac', state: 'off', instead: false, hears: 'waiting' },
+  tones: null
 }))
 
 const get = useStore.getState
@@ -378,6 +383,8 @@ function newMask(photo: Size, name: string, color: string): Mask {
     items: [],
     part: null,
     through: false,
+    reaction: STILL,
+    exception: null,
     layers: emptyLayers(photo.width, photo.height)
   }
 }
@@ -456,7 +463,7 @@ export function addOutlines(drawing: SvgDrawing, title: string | null): boolean 
   const groupFor = (key: object, name: string | null): Group => {
     if (!made.has(key)) {
       const used = [...groups, ...made.values()]
-      made.set(key, { id: crypto.randomUUID(), name: name ?? freeName(t.group.name, used), items: [], whole: false })
+      made.set(key, { id: crypto.randomUUID(), name: name ?? freeName(t.group.name, used), items: [], whole: false, reaction: STILL })
     }
     return made.get(key)!
   }
@@ -529,7 +536,7 @@ export function finishChoice(): void {
   if (!choosing || choosing.ids.length < 2) return
   const id = choosing.groupId ?? crypto.randomUUID()
   change(null, (d) => {
-    const groups = choosing.groupId ? d.groups : [...d.groups, { id, name: freeName(t.group.name, d.groups), items: [], whole: false }]
+    const groups = choosing.groupId ? d.groups : [...d.groups, { id, name: freeName(t.group.name, d.groups), items: [], whole: false, reaction: STILL }]
     return inGroup({ ...d, groups }, id, choosing.ids)
   })
   selectGroup(id)
@@ -1078,17 +1085,120 @@ export function splitMask(id: string, columns: number, rows: number): void {
   pickMask((usable.find((p) => !p.items.length) ?? usable[0]).id)
 }
 
+/** Whether every shape of a mask could be a mask of its own. */
+export const hasSeveral = (m: Mask): boolean => m.shapes.length > 1 && isPlain(m)
+
+/** Makes a mask of every shape, for an equalizer. Together they go on showing what they showed as one. */
+export function splitShapes(id: string): void {
+  const { masks, groups } = get().doc
+  const mask = masks.find((m) => m.id === id)
+  if (!mask || !hasSeveral(mask)) return
+  const { width, height } = mask.layers
+  const used = masks.map((m) => m.color)
+  const part: Part = { of: crypto.randomUUID(), name: mask.name, color: mask.color, outline: null, parent: mask.part }
+  const group: Group = {
+    id: crypto.randomUUID(), name: freeName(t.group.name, groups), items: mask.items, whole: true,
+    reaction: { ...mask.reaction, mode: 'equalizer' }
+  }
+  const pieces = mask.shapes.map((shape, i): Mask => {
+    const color = i ? freeColor(used) : mask.color
+    used.push(color)
+    return {
+      ...mask, id: crypto.randomUUID(), name: `${mask.name}.${i + 1}`, color, part, clicks: [], guess: 'auto',
+      shapes: [shape], items: [], group: group.id, reaction: STILL, exception: null,
+      layers: { ...emptyLayers(width, height), shapes: fillShapes([shape], width, height) }
+    }
+  })
+  const [lead, ...others] = pieces
+  if (mask.own) for (const p of others) Object.assign(p, { own: null, follows: lead.id })
+  cancelSegment()
+  change(null, (d) => ({
+    ...d,
+    masks: d.masks.flatMap((m) => (m.id === id ? pieces.toReversed() : [m.follows === id ? { ...m, follows: lead.id } : m])),
+    groups: [...d.groups, group]
+  }))
+  if (get().alignMaskId === id) set({ alignMaskId: lead.id, selected: null })
+  set({ picked: null })
+  pickGroup(group.id)
+  showTones(group.id)
+}
+
+// ---- Music ----
+
+let tonesTimer = 0
+
+function showTones(groupId: string): void {
+  const group = get().doc.groups.find((g) => g.id === groupId)
+  clearTimeout(tonesTimer)
+  set({ tones: group?.reaction.mode === 'equalizer' ? groupId : null })
+  tonesTimer = window.setTimeout(() => set({ tones: null }), 2500)
+}
+
+/** Says how a mask or a group follows the music. A group's choice of what to do goes for all its masks. */
+export function setReaction(owner: Owner, key: string | null, patch: Partial<Reaction>): void {
+  const reaction = { ...owner.reaction, ...patch }
+  if (!isGroup(owner)) return patchMask(owner.id, key, { reaction })
+  change(key && `${key}:${owner.id}`, (d) => ({
+    ...d,
+    groups: d.groups.map((g) => (g.id === owner.id ? { ...g, reaction } : g)),
+    masks: patch.mode ? d.masks.map((m) => (m.group === owner.id && m.reaction.mode !== 'off' ? { ...m, reaction: STILL } : m)) : d.masks
+  }))
+  showTones(owner.id)
+}
+
+/** Sets a mask apart from how its group follows the music. */
+export function setException(mask: Mask, key: string | null, exception: Exception): void {
+  patchMask(mask.id, key, { exception })
+  if (mask.group) showTones(mask.group)
+}
+
+export function patchSound(patch: Partial<SoundSettings>): void {
+  change(`sound-${Object.keys(patch).join()}`, (d) => ({ ...d, sound: { ...d.sound, ...patch } }))
+}
+
+/** Where a mask is on the projector, in pixels. */
+function spotter({ masks, shared }: Doc, { width, height }: Size): (m: Mask) => Spot | null {
+  const warpers = new Map<Surface, ReturnType<typeof warper>>()
+  return (m) => {
+    const corners = cornersOf([m])
+    const surface = surfaceOf(m, { masks, shared })
+    if (!corners || !surface) return null
+    if (!warpers.has(surface)) warpers.set(surface, warper(surface))
+    const at = corners.map(warpers.get(surface)!.point)
+    const [xs, ys] = [at.map((p) => p.x * width), at.map((p) => p.y * height)]
+    const span = (list: number[]): number => Math.max(...list) - Math.min(...list)
+    const middle = (list: number[]): number => list.reduce((sum, v) => sum + v, 0) / list.length
+    const spot = { x: middle(xs), y: middle(ys), width: span(xs), height: span(ys) }
+    return Object.values(spot).every(Number.isFinite) ? spot : null
+  }
+}
+
+/** Asked for with every change on screen, while the masks rarely move. */
+let lit: { doc: Doc; size: Size; lamps: Map<string, Lamp> } | null = null
+
+function lampsIn({ doc, output: { size } }: Pick<State, 'doc' | 'output'>): Map<string, Lamp> {
+  if (lit?.doc !== doc || lit.size !== size) lit = { doc, size, lamps: lampsOf(doc.masks, doc.groups, spotter(doc, size)) }
+  return lit.lamps
+}
+
+/** What an equalizer does now, also where nobody chose. */
+export function equalizerOf(group: Group, { doc, output }: Pick<State, 'doc' | 'output'>): ReturnType<typeof directionOf> {
+  const spotOf = spotter(doc, output.size)
+  return directionOf(group.reaction, membersOf(group.id, doc.masks).flatMap((m) => spotOf(m) ?? []))
+}
+
 export function toggleMode(): void {
   set((s) => ({ mode: s.mode === 'align' ? 'show' : 'align' }))
 }
 
 export function currentScene(s: State): Scene {
+  const lamps = lampsIn(s)
   return {
     photo: s.doc.photo && { width: s.doc.photo.width, height: s.doc.photo.height },
     masks: s.doc.masks.map((m) => {
       const { layers: _layers, ...info } = m
       const across = shownGroup(m, s.doc.groups)?.whole ? membersOf(m.group!, s.doc.masks) : [m]
-      return { ...info, items: shownItems(m, s.doc), frame: cornersOf(across) }
+      return { ...info, items: shownItems(m, s.doc), frame: cornersOf(across), lamp: lamps.get(m.id) ?? null }
     }),
     shared: s.doc.shared,
     mode: s.mode,

@@ -163,6 +163,8 @@ button.tool.active { background: var(--accent); color: var(--accent-text); }
 .mask-list li.along { outline: 1px solid var(--accent); outline-offset: -1px; }
 .mask-name { flex: 1; min-width: 0; min-height: 46px; justify-content: flex-start; background: none; padding: 0 12px; overflow: hidden; text-align: left; }
 .mask-name i { width: 16px; height: 16px; border-radius: 5px; flex: none; }
+.mask-name em { margin-left: auto; display: flex; color: var(--accent); }
+.mask-name em .icon { width: 16px; height: 16px; }
 .mask-name small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .mask-list.movable .mask-name { cursor: grab; touch-action: none; }
 .panel-scroll > .mask-list + .muted { margin-bottom: 10px; }
@@ -192,6 +194,8 @@ input[type='color'] { width: 52px; height: 42px; padding: 4px; border-radius: 10
 .segmented { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--bg); }
 .segmented button { flex: 1; padding: 0 10px; background: none; color: var(--muted); }
 .segmented button[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
+.segmented.rows { display: grid; }
+.segmented.rows button { padding: 0 4px; font-size: 14px; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
 .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .slider input { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; accent-color: var(--accent); }
@@ -306,7 +310,8 @@ footer > .big { flex: none; white-space: nowrap; }
   position: fixed; inset: auto; position-area: top span-left; margin: 0 0 12px; width: 340px; padding: 18px;
   border: 1px solid #434857; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 10px 34px rgb(0 0 0 / 0.5);
 }
-.music-panel:popover-open { display: flex; flex-direction: column; gap: 14px; }
+.music-panel:popover-open { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 100px); overflow-y: auto; }
+.music-panel > * { flex: none; }
 .heard .bands { display: block; width: 100%; height: 96px; }
 .ranges { display: grid; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .mode { align-items: center; }

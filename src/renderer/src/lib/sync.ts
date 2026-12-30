@@ -3,6 +3,7 @@ import type { Relief } from '../../../shared/relief'
 import type { Shader } from '../../../shared/shader'
 import { currentScene, distanceField, dragPoint, set, useStore } from '../store'
 import type { Photo } from './photo'
+import { levelsNow, onLevels } from './sound'
 
 /** Keeps the projector window in step, sending pixels only when they change. */
 export function connectOutput(onKey: (key: string, shift: boolean) => boolean): () => void {
@@ -11,6 +12,8 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
   let images = new Map<string, Photo>()
   let shaders: Record<string, Shader> = {}
   let reliefs = new Map<string, Relief>()
+  /** Whether the music lights anything. If not, the projector need not hear about it. */
+  let reacts = false
   let live = false
   let frame = 0
 
@@ -39,7 +42,11 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     for (const [id, relief] of state.reliefs)
       if (reliefs.get(id) !== relief) window.api.sendToOutput({ type: 'relief', id, relief })
     reliefs = state.reliefs
-    window.api.sendToOutput({ type: 'scene', scene: currentScene(state) })
+    const scene = currentScene(state)
+    window.api.sendToOutput({ type: 'scene', scene })
+    const did = reacts
+    reacts = scene.masks.some((m) => m.lamp)
+    if (reacts && !did) window.api.sendToOutput({ type: 'sound', levels: levelsNow() })
   }
   const schedule = (): void => {
     if (live) frame ||= requestAnimationFrame(push)
@@ -49,6 +56,9 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
     if (!s.output.open) live = false
     schedule()
   })
+  const offLevels = onLevels((levels) => {
+    if (live && reacts) window.api.sendToOutput({ type: 'sound', levels })
+  })
   const offMessages = window.api.onFromOutput((m) => {
     if (m.type === 'ready') {
       photo = undefined
@@ -56,6 +66,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
       images = new Map()
       shaders = {}
       reliefs = new Map()
+      reacts = false
       live = true
       schedule()
     } else if (m.type === 'select') set({ selected: m.id })
@@ -65,6 +76,7 @@ export function connectOutput(onKey: (key: string, shift: boolean) => boolean): 
   return () => {
     cancelAnimationFrame(frame)
     offStore()
+    offLevels()
     offMessages()
   }
 }

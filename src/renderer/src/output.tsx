@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { DistanceField } from '../../shared/mask'
 import type { Relief } from '../../shared/relief'
@@ -22,11 +22,14 @@ function Output(): React.JSX.Element {
   const [shaders, setShaders] = useState<Record<string, Shader>>({})
   const [reliefs, setReliefs] = useState(new Map<string, Relief>())
   const [size, setSize] = useState(viewSize)
+  /** Changes with every picture, so it goes past React. */
+  const levels = useRef<number[] | null>(null)
 
   useEffect(() => {
     let latest = 0
     const off = window.api.onToOutput((m) => {
-      if (m.type === 'scene') setScene(m.scene)
+      if (m.type === 'sound') levels.current = m.levels
+      else if (m.type === 'scene') setScene(m.scene)
       else if (m.type === 'image')
         void decodeImage(m.data).then((b) => setImages((i) => new Map(i).set(m.id, b)))
       else if (m.type === 'shader') setShaders((s) => ({ ...s, [m.id]: m.shader }))
@@ -73,7 +76,7 @@ function Output(): React.JSX.Element {
         shaders={shaders}
         reliefs={reliefs}
         upcoming={allItems(scene)}
-        items={(now) => projectorItems(scene, now)}
+        items={(now) => projectorItems(scene, now, levels.current)}
         animated={isAnimated(scene)}
       />
       {aligning && surface && scene.masks.length > 0 && (

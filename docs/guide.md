@@ -3,8 +3,8 @@
 Everything the app can do, in the order you need it. For a quick start, see the [README](../README.md).
 
 [Before you start](#before-you-start) · [Photo](#1-photo) · [Mask](#2-mask) · [Align](#3-align) ·
-[Content](#4-content) · [Many objects at once](#many-objects-at-once) · [Your own effects](#your-own-effects) ·
-[Keys](#keys)
+[Content](#4-content) · [Many objects at once](#many-objects-at-once) · [React to music](#react-to-music) ·
+[Your own effects](#your-own-effects) · [Keys](#keys)
 
 ## Before you start
 
@@ -186,6 +186,50 @@ program, and in this app when you import it again. Shapes keep their points and 
 clicked or painted become outlines. *Grow or shrink edge* is included, *Soften edge* is not, as an outline
 has no soft edge. In a project from before version 0.8.9 the size of the photo's file is not known; there the
 drawing has the right proportions, but you may have to scale it up.
+
+## React to music
+
+Any mask can follow the music, whatever it shows: a color, an effect, a picture, a video or text. In *Content*, under
+*React to music*, choose
+
+- *Together*: everything lights up at once, with all of the music or only its bass, mids or treble.
+- *Equalizer*: for a group. Its masks become the bars, or the lights in them.
+
+The app starts listening by itself, and macOS asks for your permission the first time. It hears whatever this Mac
+plays, in any app. The *Music* button at the bottom shows what it hears, and lets you listen to the microphone instead.
+This needs macOS 14.2 or newer; on older versions only the microphone works.
+
+**The sound is only measured. Nothing is recorded, played back or sent anywhere.**
+
+![A wall of bricks as an equalizer: bass red, mids yellow, treble blue](screenshots/20-music.png)
+
+An equalizer finds the rows and columns by where the masks are on the projector. It copes with brick walls, where
+every other row is shifted, and with books that are all different. For a moment the preview shows who follows what:
+bass red, mids yellow, treble blue, and darker where it takes more to light up.
+
+| Direction | What happens |
+| --- | --- |
+| Up, Down | Every column is a tone. The louder it is, the more of the column is lit. Good for walls. |
+| Right, Left | The same with rows: the bottom one is the bass. |
+| From middle | Opens from the middle with how loud the music is. |
+| One by one | Every mask is a tone and changes its brightness. Good for a row of books. |
+
+It begins with *Up*, or with *One by one* when there is only one row or column. After that it stays as you set it.
+
+- *Bands* is how finely the music is split. It starts with one for each column, row or mask.
+- *Bass side* swaps low and high.
+- *Light when quiet* is what is left when there is nothing to hear.
+
+Select a mask inside the group to give it a band of its own, or to choose *Not at all*. A mask that shows something of
+its own still reacts like its group. One that leaves the group goes on with *Together*.
+
+Drew all your shapes in one mask? *Make masks and an equalizer* turns every shape into a mask, in a new group. Bricks
+and books are quicker with *Import SVG…*, see [Many objects at once](#many-objects-at-once).
+
+Three settings are for the whole project, under *Music*: *Sensitivity* lights up more at quieter moments, *Fade
+slowly* lets the light linger, and *Delay* holds it back, for Bluetooth speakers that are late.
+
+A dark mask still hides what lies behind it. If that should show, set its *Dark parts* to *See-through*.
 
 ## Your own effects
 

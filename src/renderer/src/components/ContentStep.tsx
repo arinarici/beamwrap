@@ -3,6 +3,7 @@ import { COLORS, MAX_TILES, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, 
 import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
+import { reacts } from '../../../shared/react'
 import { sourceOf } from '../../../shared/shader'
 import type { ParamValue } from '../../../shared/shader'
 import { CENTRED, MAX_ZOOM, MIN_ZOOM, allowedStep, placeOf, withSide } from '../../../shared/place'
@@ -23,6 +24,7 @@ import { FontFields } from './FontFields'
 import { Icon } from './Icon'
 import { MaskList } from './MaskList'
 import { Popover } from './Popover'
+import { ReactSection } from './ReactSection'
 import { ReliefView } from './ReliefView'
 import { NoMaskYet, ProjectorPreview } from './ProjectorPreview'
 import { ShaderDialog } from './ShaderDialog'
@@ -110,7 +112,7 @@ function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
           </section>
         )}
         {group && <GroupOptions group={group} />}
-        {isInFront && adding === null && (like || owner.items.length > 0) && (
+        {isInFront && adding === null && (like || owner.items.length > 0 || masks.some((m) => reacts(m, doc.groups))) && (
           <section className="group">
             <Choice<'black' | 'through'>
               label={t.content.dark}
@@ -121,6 +123,7 @@ function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
             />
           </section>
         )}
+        {adding === null && <ReactSection owner={owner} />}
         {like && mask && adding === null ? (
           <section className="group">
             <p>{t.content.likeGroup(like.name)}</p>

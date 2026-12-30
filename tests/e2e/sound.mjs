@@ -144,6 +144,74 @@ await new Session().run(async (s) => {
 
   assert.equal(JSON.stringify((await s.save()).masks), before, 'listening changed the project')
   assert.ok(await projector.locator('canvas').isVisible())
-  assert.deepEqual(s.problems, [])
   s.ok('the project and the projector are left alone')
+
+  // The mask itself: lit by a tone, dark in silence.
+  await page.keyboard.press('Escape')
+  await s.app.evaluate(() => void (globalThis.isNew = true))
+  const reaction = page.getByRole('group', { name: 'React to music' })
+  const react = (name) => reaction.getByRole('button', { name }).click()
+  /** The brightest there is, 0..1. */
+  const top = (on) =>
+    on.locator('canvas').first().evaluate((c) => {
+      const pen = new OffscreenCanvas(c.width, c.height).getContext('2d')
+      pen.drawImage(c, 0, 0)
+      const { data } = pen.getImageData(c.width / 2 - 20, c.height / 2 - 60, 40, 40)
+      return data.reduce((most, v, i) => (i % 4 === 3 ? most : Math.max(most, v)), 0) / 255
+    })
+  const windows = [projector, page.locator('.projector')]
+  const both = async (test, what) => until(async () => (await Promise.all(windows.map(top))).every(test), what)
+  const times = (await asked()).length
+  assert.equal(await page.locator('.music-button canvas').count(), 0)
+  await react('Together')
+  await until(async () => (await asked()).length === times + 1, 'it does not listen by itself')
+  await page.getByRole('group', { name: 'Light up with' }).getByRole('button', { name: 'Bass' }).click()
+  // One tone is only a part of the bass.
+  await both((v) => v > 0.8, 'the tone does not light the mask')
+  await page.evaluate(() => (window.fake.gain.gain.value = 0))
+  await both((v) => v > 0.05 && v < 0.15, 'silence leaves more or less than 10%')
+  await page.getByText('There is no music to hear').waitFor()
+  await page.getByRole('slider', { name: 'Light when quiet' }).fill('0')
+  await both((v) => v === 0, 'there is light left')
+  s.ok('a mask that reacts starts the listening, and follows the sound in both windows')
+
+  // Both windows show it as late as they are told to.
+  const wait = async () => {
+    const levels = projector.evaluate(() => {
+      return new Promise((done) => {
+        const off = window.api.onToOutput((m) => m.type === 'sound' && m.levels?.[6] > 0.5 && (off(), done(performance.timeOrigin + performance.now())))
+        setTimeout(() => (off(), done(NaN)), 4000)
+      })
+    })
+    await page.waitForTimeout(100)
+    const began = await page.evaluate(() => {
+      window.fake.gain.gain.value = 0.3
+      return performance.timeOrigin + performance.now()
+    })
+    const took = (await levels) - began
+    await page.evaluate(() => (window.fake.gain.gain.value = 0))
+    await both((v) => v === 0, 'it does not go dark again')
+    return took
+  }
+  const quick = await wait()
+  await page.locator('.music-button').click()
+  await page.getByRole('slider', { name: 'Delay' }).fill('500')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(600)
+  const late = await wait()
+  assert.ok(quick < 400 && late - quick > 350 && late - quick < 700, `${quick} ms, and ${late} ms with 500 ms of delay`)
+  s.ok(`the light can wait for the loudspeakers (${Math.round(quick)} ms, then ${Math.round(late)} ms)`)
+
+  await react('Off')
+  await until(async () => (await live()).length === 0, 'it goes on listening for nothing')
+  await both((v) => v > 0.95, 'a mask that does not react is not lit')
+  await s.menu('Undo')
+  await until(async () => (await live()).length === 1, 'undo brings the reaction back, but not the listening')
+  await page.locator('.music-button').click()
+  await button('Stop listening').click()
+  await page.keyboard.press('Escape')
+  await both((v) => v > 0.95, 'the mask is dark though nothing listens')
+  await page.getByText('Nothing is listening').waitFor()
+  assert.deepEqual(s.problems, [])
+  s.ok('it stops when nothing reacts, and without listening everything is lit')
 })
