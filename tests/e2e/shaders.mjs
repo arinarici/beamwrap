@@ -229,8 +229,8 @@ await new Session().run(async (s) => {
   await page.locator('.tile', { hasText: 'Curtain' }).click()
   await shows(GREEN, 'the other effect')
   assert.equal(await page.locator('.clip').count(), 1)
-  await page.locator('.tile', { hasText: 'Water' }).click()
-  assert.equal((await items())[0].content.effect, 'water')
+  await page.locator('.tile', { hasText: 'Aurora' }).click()
+  assert.equal((await items())[0].content.effect, 'aurora')
   await page.locator('.tile', { hasText: 'Curtain' }).click()
   await shows(GREEN, 'the effect again')
   s.ok('its code can be changed, undone, and swapped with the other effects')
@@ -256,7 +256,7 @@ await new Session().run(async (s) => {
   await near(GREEN, half, 'an effect that was deleted from the list')
 
   await page.getByRole('button', { name: 'Presets' }).click()
-  await page.locator('.tile', { hasText: 'Water' }).waitFor({ state: 'detached' })
+  await page.locator('.tile', { hasText: 'Aurora' }).waitFor({ state: 'detached' })
   await page.waitForTimeout(300)
   await s.app.close()
 
@@ -272,9 +272,9 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Keep in My effects' }).click()
   await page.locator('.own-tile', { hasText: 'Curtain' }).waitFor()
   assert.equal(await page.locator('.own-tile').count(), 6)
-  assert.equal(await page.locator('.tile', { hasText: 'Water' }).count(), 0, 'Presets stay folded')
+  assert.equal(await page.locator('.tile', { hasText: 'Aurora' }).count(), 0, 'Presets stay folded')
   await page.getByRole('button', { name: 'Presets' }).click()
-  await page.locator('.tile', { hasText: 'Water' }).waitFor()
+  await page.locator('.tile', { hasText: 'Aurora' }).waitFor()
   s.ok('effects are kept for every project, and projects carry the ones they show')
 
   // A file dropped on the window.

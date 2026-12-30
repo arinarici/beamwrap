@@ -213,7 +213,7 @@ await new Session().run(async (s) => {
   s.ok('it bends to the surface while it runs, without gaps')
 
   await page.locator('.clip-remove').first().click()
-  await page.locator('.tile', { hasText: 'Lightning' }).click()
+  await page.locator('.tile', { hasText: 'Grid' }).click()
   await projector.waitForTimeout(500)
   // Its glow reaches far, so this looks for what is still more green than anything else.
   const greenish = await projector.locator('canvas').evaluate((c) => {
@@ -224,7 +224,7 @@ await new Session().run(async (s) => {
     for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 80 && d[i + 1] > d[i + 2] + 80) n++
     return n / (d.length / 4)
   })
-  assert.ok(greenish > full.share * 0.6 && greenish < full.share * 0.999, `behind lightning, green covers ${greenish} of ${full.share}`)
+  assert.ok(greenish > full.share * 0.6 && greenish < full.share * 0.999, `behind the grid, green covers ${greenish} of ${full.share}`)
   await dark('Stay black').click()
   await projector.waitForTimeout(300)
   assert.ok((await share(GREEN)) < 0.002)

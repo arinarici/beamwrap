@@ -47,7 +47,7 @@ grew.
 
 | Align it | Choose what it shows |
 | --- | --- |
-| ![Dragging corners and a grid in the control panel](docs/screenshots/3-align.png) | ![Fire in a mask, with its sliders](docs/screenshots/6-content.png) |
+| ![Dragging corners and a grid in the control panel](docs/screenshots/3-align.png) | ![Aurora in a mask, with its sliders](docs/screenshots/6-content.png) |
 
 | Let effects follow the object's shape | Make effects of your own |
 | --- | --- |
@@ -138,7 +138,7 @@ in `src/shared/content.ts`, and add it to `strings.ts`. It then appears in the a
 | 0.7 | Your own effects from pasted shader code; corners outside the projector's picture |
 | 0.8 | Every font on the Mac; rectangles, circles, and shapes resized as a whole; copies and stacking, with see-through dark parts; moving textures; masks saved as an SVG |
 | 0.9 | The name Beamwrap, an About window, and updates from inside the app |
-| Next | Masks that react to music, together or as an equalizer; 14 more effects, five of them small games that play themselves, while fire, water, lightning, smoke and stars are gone from the list; masks cut into a grid; many masks run much more smoothly |
+| 0.10 | Masks that react to music, together or as an equalizer; 14 more effects, five of them small games that play themselves, while fire, water, lightning, smoke and stars are gone from the list; masks cut into a grid; many masks run much more smoothly |
 
 ## What is left
 

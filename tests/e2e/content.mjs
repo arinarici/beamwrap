@@ -8,7 +8,7 @@ await new Session().run(async (s) => {
 
   // ---- One after another ----
 
-  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.locator('.tile', { hasText: 'Aurora' }).click()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/6-content.png` })
   const frame = () => projector.locator('canvas').evaluate((c) => c.toDataURL())
@@ -16,7 +16,7 @@ await new Session().run(async (s) => {
   await projector.waitForTimeout(150)
   assert.notEqual(first, await frame(), 'the effect stands still on the projector')
   await page.getByRole('slider', { name: 'Speed' }).fill('80')
-  assert.deepEqual((await items())[0].content, { kind: 'effect', effect: 'fire', color: '#ff5a14', speed: 80, intensity: 50, size: 50 })
+  assert.deepEqual((await items())[0].content, { kind: 'effect', effect: 'aurora', color: '#2bffa0', speed: 80, intensity: 50, size: 50 })
   s.ok('an effect runs on the projector and its sliders are saved')
 
   // Where the light is, as shares of the lit area at medium size: how bright each tenth of the height
@@ -63,7 +63,7 @@ await new Session().run(async (s) => {
   }
   assert.ok(away > 0.25, `a small moving light stays in the middle (${away})`)
   await size.fill('50')
-  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.locator('.tile', { hasText: 'Falling blocks' }).click()
   s.ok('small effects still use the whole mask')
 
   // The light in the lowest fifth of the mask against the highest one, and in the rightmost against the leftmost.
@@ -82,7 +82,7 @@ await new Session().run(async (s) => {
   const turnSlider = page.getByRole('slider', { name: 'Turn' })
   const turnedTo = async (value) => {
     await turnSlider.fill(value)
-    // Flames are never even, so take the middle of a few moments.
+    // The blocks pile up at the bottom while others still fall, so take the middle of a few moments.
     const seen = []
     for (let i = 0; i < 5; i++) {
       await projector.waitForTimeout(150)
@@ -93,7 +93,7 @@ await new Session().run(async (s) => {
   }
   const straight = await turnedTo('0')
   const ways = [straight.low, 1 - (await turnedTo('90')).right, 1 - (await turnedTo('180')).low, (await turnedTo('-90')).right]
-  assert.ok(Math.min(...ways) > 0.75, `the fire does not turn with the slider: ${ways}`)
+  assert.ok(Math.min(...ways) > 0.6, `the blocks do not turn with the slider: ${ways}`)
   assert.equal((await items())[0].content.turn, -90)
   await page.locator('.tile', { hasText: 'Sweep' }).click()
   await page.waitForTimeout(100)
@@ -101,7 +101,7 @@ await new Session().run(async (s) => {
   await page.locator('.tile', { hasText: 'Pulse' }).click()
   await page.waitForTimeout(100)
   assert.equal(await turnSlider.count(), 0, 'an effect that looks the same at any angle can be turned')
-  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.locator('.tile', { hasText: 'Falling blocks' }).click()
   await page.getByRole('button', { name: 'Make it straight' }).click()
   await page.waitForTimeout(100)
   assert.ok(!('turn' in (await items())[0].content))

@@ -63,7 +63,7 @@ await new Session().run(async (s) => {
   // ---- Copies ----
 
   await row('Mask 2').locator('.mask-name').click()
-  await page.locator('.tile', { hasText: 'Fire' }).click()
+  await page.locator('.tile', { hasText: 'Aurora' }).click()
   await step(/Mask/)
   await page.getByText('The top one is in front.').waitFor()
   await press('Mask 2', 'Duplicate mask')

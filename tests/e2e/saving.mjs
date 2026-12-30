@@ -1,5 +1,6 @@
 // When a project counts as changed, and when it does not.
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { OFFLINE, Session, drawPhoto } from './helpers.mjs'
 
 await new Session().run(async (s) => {
@@ -46,6 +47,20 @@ await new Session().run(async (s) => {
   await s.menu('Open…')
   await settle()
   assert.equal(await asked(), 1)
-  assert.deepEqual(s.problems, [])
   s.ok('real changes are asked about before another project opens')
+
+  // Fire is no longer offered, and Snow was in no version that was published.
+  const old = await s.save()
+  const shows = (effect) => ({
+    id: effect, duration: 10, transition: 'fade', layer: 0,
+    content: { kind: 'effect', effect, color: '#ff5a14', speed: 50, intensity: 50, size: 50 }
+  })
+  old.masks[0].items = [shows('fire'), shows('snow')]
+  writeFileSync(s.project, JSON.stringify(old))
+  await s.menu('Open…')
+  await settle()
+  const opened = await s.save()
+  assert.deepEqual(opened.masks[0].items.map((i) => i.content.effect), ['fire', 'waves'])
+  assert.deepEqual(s.problems, [])
+  s.ok('a project keeps effects that are no longer offered, and opens with ones that are unknown')
 })

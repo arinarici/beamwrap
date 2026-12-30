@@ -82,7 +82,7 @@ perspective by itself. While you edit an item, it stays on screen.
 *Outlines* above the preview shows where the masks are, so that you see what to line things up with. The lines are
 never on the projector.
 
-![Fire on a mask, with its sliders](screenshots/6-content.png)
+![Aurora on a mask, with its sliders](screenshots/6-content.png)
 
 ### Move, resize and turn
 
