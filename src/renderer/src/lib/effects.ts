@@ -1,4 +1,5 @@
 import type { EffectId } from '../../../shared/content'
+import { GAME_SOURCE } from './games'
 
 /**
  * Each effect is the body of
@@ -24,6 +25,8 @@ import type { EffectId } from '../../../shared/content'
  * Square what can be negative by hand: pow() of it is undefined, and draws nothing.
  */
 export const EFFECT_SOURCE: Record<EffectId, string> = {
+  ...GAME_SOURCE,
+
   waves: `
   vec3 sum = vec3(0.0);
   // Lines of six kinds, over and over, so that they fill the mask at any size. Only the nearest ones matter.
@@ -204,67 +207,92 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   float shimmer = 0.5 + 0.5 * cos(12.566371 * film);
   return shiftHue(uColor, film) * (0.3 + 0.7 * shimmer) * (0.55 + 0.75 * lean);`,
 
-  snow: `
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 6; i++) {
-    float k = float(i), near = k / 5.0;
-    vec2 q = (p + vec2(0.05 * sin(t * 0.35 + k * 1.9) + k * 3.7, t * mix(0.05, 0.17, near))) * mix(15.0, 5.0, near);
-    vec2 cell = floor(q);
-    float turn = 6.2831853 * hash(cell + k * 31.0);
-    vec2 at = 0.5 + 0.22 * vec2(sin(t * 0.8 + turn), cos(turn * 3.0));
-    float r = mix(0.1, 0.2, hash(cell + 7.7));
-    float flake = smoothstep(r, r * 0.25, length(fract(q) - at)) * step(0.3, hash(cell + 3.3));
-    sum += mix(uColor, vec3(1.0), 0.3 + 0.6 * near) * flake * mix(0.3, 1.0, near);
-  }
-  return sum;`,
-
   fireworks: `
   vec3 sum = vec3(0.0);
-  // Three skies on top of each other, each cut into fields with one rocket, so that they fill the mask at any size.
-  for (int i = 0; i < 3; i++) {
+  // Four skies on top of each other, each cut into fields with one rocket, so that they fill the mask at any size.
+  for (int i = 0; i < 4; i++) {
     float k = float(i);
-    vec2 q = p + vec2(0.47, 0.39) * k, field = floor(q / 1.2 + 0.5);
-    q -= field * 1.2;
-    float beat = t * 0.36 + k * 0.37 + hash(field + k * 3.0) * 0.6, n = floor(beat) * 7.0 + k * 13.0 + dot(field, vec2(37.0, 91.0)), age = fract(beat);
-    vec2 at = (vec2(hash(vec2(n, 1.0)), hash(vec2(n, 2.0))) - 0.5) * vec2(0.3, 0.2) + vec2(0.0, 0.08);
-    vec3 tone = shiftHue(uColor, hash(vec2(n, 3.0)));
-    // It climbs first, then it bursts.
-    float climb = age / 0.22;
+    vec2 q = p + vec2(0.53, 0.37) * k, field = floor(q / 1.5 + 0.5);
+    q -= field * 1.5;
+    float beat = t * 0.34 + k * 0.29 + hash(field + k * 3.0) * 0.5, n = floor(beat) * 7.0 + k * 13.0 + dot(field, vec2(37.0, 91.0)), age = fract(beat);
+    vec2 at = (vec2(hash(vec2(n, 1.0)), hash(vec2(n, 2.0))) - 0.5) * vec2(0.36, 0.2) + vec2(0.0, 0.1);
+    // Every sky fades out before its field ends, so no seam shows.
+    float kind = hash(vec2(n, 4.0)), inside = 1.0 - smoothstep(0.6, 0.75, max(abs(q.x), abs(q.y)));
+    bool willow = kind < 0.3, ring = kind > 0.72;
+    vec3 tone = shiftHue(uColor, hash(vec2(n, 3.0))), late = shiftHue(tone, 0.35);
+    if (willow) tone = late = mix(uColor, vec3(1.0, 0.72, 0.3), 0.6);
+    // It climbs first, with a tail of sparks, then it bursts.
+    float climb = age / 0.2;
     if (climb < 1.0) {
-      vec2 head = vec2(at.x, mix(-0.6, at.y, 1.0 - (1.0 - climb) * (1.0 - climb)));
-      vec2 d = q - head;
-      sum += mix(tone, vec3(1.0), 0.6) * 0.00025 / (d.x * d.x * 6.0 + (d.y > 0.0 ? d.y * d.y * 6.0 : d.y * d.y * 0.12) + 0.0003) * (1.0 - climb * 0.5);
+      vec2 d = q - vec2(at.x + 0.008 * sin(climb * 30.0), mix(-0.72, at.y, 1.0 - (1.0 - climb) * (1.0 - climb)));
+      float tail = 0.00016 / (d.x * d.x * 3.0 + 0.00012) * smoothstep(-0.3, 0.0, d.y) * (1.0 - smoothstep(-0.012, 0.012, d.y));
+      sum += mix(tone, vec3(1.0, 0.9, 0.7), 0.7) * (tail * (0.6 + 0.4 * sin(d.y * 160.0 + t * 40.0)) + 0.0003 / (dot(d, d) + 0.00015)) * (1.0 - climb * 0.4) * inside;
       continue;
     }
-    float life = (age - 0.22) / 0.78, open = 1.0 - exp(-life * 4.5);
-    vec2 d = q - at + vec2(0.0, 0.1 * life * life);
-    float a = atan(d.y, d.x) / 6.2831853 + 0.5, r = length(d);
-    for (int j = 0; j < 3; j++) {
-      float count = 13.0 + 5.0 * float(j), spark = floor(a * count), rnd = hash(vec2(spark + n, float(j) + 5.0));
-      float way = (spark + 0.3 + 0.4 * rnd) / count, far = (0.14 + 0.1 * float(j)) * (0.8 + 0.4 * rnd) * open;
-      float across = (fract(a - way + 0.5) - 0.5) * 6.2831853 * max(r, 0.02), along = far - r;
-      float tail = along > 0.0 ? along * along * 0.05 / (0.05 + life * 0.3) : along * along;
-      float glint = 0.6 + 0.4 * sin(t * 22.0 + rnd * 40.0) * life;
-      sum += mix(tone, vec3(1.0), 0.75 * exp(-life * 5.0)) * 0.00012 / (across * across + tail + 0.00007) * pow(1.0 - life, 1.6) * glint * smoothstep(0.6, 0.45, r);
+    float life = (age - 0.2) / 0.8, open = 1.0 - exp(-life * (willow ? 3.6 : 5.5));
+    vec2 d = q - at;
+    // The flash lights everything around it.
+    float r = length(d), flash = exp(-life * 16.0);
+    sum += mix(tone, vec3(1.0), 0.5) * flash * (1.3 * exp(-r * r * 40.0) + 0.35 * exp(-r * r * 6.0)) * inside;
+    inside *= 1.0 - smoothstep(0.5, 0.74, r);
+    if (inside <= 0.0) continue;
+    d.y += 0.13 * life * life + (willow ? 0.55 * life * r * r : 0.0);
+    r = length(d);
+    float a = atan(d.y, d.x) / 6.2831853 + 0.5;
+    for (int j = 0; j < 4; j++) {
+      float shell = float(j), count = willow ? 15.0 + 4.0 * shell : ring ? (j < 2 ? 34.0 : 14.0) : 15.0 + 7.0 * shell;
+      float wide = willow ? 0.34 + 0.07 * shell : ring ? (j < 2 ? 0.44 + 0.05 * shell : 0.08 * shell - 0.02) : 0.17 + 0.105 * shell;
+      float tail = willow ? 0.2 : 0.015 + 0.12 * exp(-life * 3.0), thin = 0.0028 + 0.002 * (1.0 - life), least = wide * (ring ? 1.0 : 0.82) * open;
+      // Nothing of this shell reaches here.
+      if (r > wide * (ring ? 1.0 : 1.12) * open + 0.1 || r < least - max(tail * 5.0, 0.1)) continue;
+      for (int m = 0; m < 2; m++) {
+        float spark = mod(floor(a * count - 0.5) + float(m), count), rnd = hash(vec2(spark + n, shell + 5.0)), more = hash(vec2(spark + 3.0, n + shell));
+        float way = (spark + 0.5 + (ring ? 0.0 : 0.7 * (rnd - 0.5))) / count, far = wide * (ring ? 1.0 : 0.82 + 0.3 * more) * open;
+        float across = (fract(a - way + 0.5) - 0.5) * 6.2831853 * r, behind = far - r;
+        float streak = behind > 0.0 ? exp(-behind / tail) * exp(-across * across / (thin * thin)) : 0.0;
+        float head = max(0.00009 / (across * across + behind * behind + 0.00006) - 0.009, 0.0);
+        // Towards the end they glitter, and go out one after another.
+        float end = 1.0 - smoothstep(0.5, 0.72 + 0.28 * more, life), glitter = mix(1.0, step(0.45, fract(t * 7.0 + rnd * 9.0)) * 1.7, smoothstep(0.3, 0.6, life));
+        vec3 now = mix(mix(tone, late, smoothstep(0.25, 0.5, life)), vec3(1.0), 0.8 * exp(-life * 7.0));
+        sum += (now * streak * 1.1 + mix(now, vec3(1.0), 0.45) * head * glitter) * end * inside;
+      }
     }
-    sum += tone * exp(-r * r * 34.0) * exp(-life * 12.0) * smoothstep(0.0, 0.05, life) * 0.6;
   }
   return sum;`,
 
   confetti: `
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 5; i++) {
-    float k = float(i), near = k / 4.0;
-    vec2 q = (p + vec2(0.04 * sin(t * 0.6 + k * 2.4) + k * 5.3, t * mix(0.09, 0.22, near))) * mix(11.0, 5.0, near);
-    vec2 cell = floor(q);
-    float a = hash(cell + k * 17.0), b = hash(cell + 5.5), c = hash(cell + 11.1);
-    vec2 d = fract(q) - 0.5 - 0.16 * vec2(sin(t + a * 6.3), b - 0.5);
-    float turn = a * 6.3 + t * (b - 0.5) * 3.0, flip = cos(t * (1.5 + 2.0 * c) + b * 6.3);
+  // Seven layers from far to near. Every column comes down at its own pace, and every piece tumbles in its own way.
+  for (int i = 0; i < 7; i++) {
+    float k = float(i), near = k / 6.0;
+    vec2 q = vec2(p.x + 0.03 * sin(t * 0.7 + k * 2.4) + k * 5.3, p.y) * mix(12.0, 4.6, near);
+    float column = floor(q.x), pace = hash(vec2(column, k + 1.0));
+    q.y += t * mix(1.5, 2.1, near) * (0.75 + 0.5 * pace) + pace * 40.0;
+    vec2 cell = vec2(column, floor(q.y));
+    float a = hash(cell + k * 17.0), b = hash(cell + 5.5 + k), c = hash(cell + 11.1 + k), swing = t * (1.4 + 1.6 * b) + a * 6.3;
+    // Fewer of the small ones, so that it stays dark between them.
+    if (fract(b * 7.3) < mix(0.5, 0.15, near)) continue;
+    vec2 d = fract(q) - 0.5 - vec2(0.15 * sin(swing), 0.2 * (b - 0.5));
+    float turn = a * 6.3 + 0.7 * sin(swing) + t * (b - 0.5) * 2.0, roll = t * (2.5 + 3.5 * c) + b * 6.3, face = cos(roll);
     d = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d;
-    vec2 e = abs(d) - vec2(0.21, 0.13 * abs(flip) + 0.012);
-    float paper = (1.0 - smoothstep(-0.02, 0.02, max(e.x, e.y))) * step(0.35, c);
-    vec3 tone = shiftHue(uColor, floor(a * 6.0) / 6.0) * (0.45 + 0.55 * abs(flip)) + 0.35 * pow(abs(flip), 12.0);
-    sum = mix(sum, tone * mix(0.45, 1.0, near), paper);
+    float shape, shine = face;
+    if (c > 0.8) {
+      // A curled strip of paper.
+      float wave = d.x * 21.0 + roll;
+      shine = cos(wave);
+      shape = max(abs(d.x) - 0.33, abs(d.y - 0.06 * sin(wave)) - 0.028 - 0.02 * abs(shine));
+    } else {
+      // Its near side is wider than its far side while it rolls over.
+      vec2 e = vec2(d.x * (1.0 - 1.1 * d.y * sin(roll)), d.y / (abs(face) + 0.07));
+      shape = c > 0.66 ? (length(e) - 0.2) * 0.6 : max(abs(e.x) - 0.25, (abs(e.y) - 0.16) * (abs(face) + 0.07));
+    }
+    float paper = 1.0 - smoothstep(-0.012, 0.012, shape);
+    if (paper <= 0.0) continue;
+    // Bright in front, darker at the back, and a flash when it catches the light.
+    vec3 tone = shiftHue(uColor, floor(a * 7.0) / 7.0) * (shine > 0.0 ? 0.6 + 0.6 * shine : 0.4 - 0.3 * shine);
+    float light = max(cos(roll - 0.5 + 2.0 * d.x), 0.0);
+    light *= light * light * light;
+    sum = mix(sum, (tone + 0.9 * light * light * light * light * light) * mix(0.5, 1.1, near), paper);
   }
   return sum;`,
 
@@ -278,21 +306,6 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
     float ray = 0.25 + 0.75 * noise(vec2(x * 11.0 + k * 5.0, t * 0.4)) * (0.45 + 0.55 * noise(vec2(x * 38.0, t * 0.8 + k)));
     float veil = smoothstep(-0.015, 0.035, up) * exp(-max(up, 0.0) * mix(11.0, 3.6, ray)) * smoothstep(0.84, 0.4, up);
     sum += shiftHue(uColor, clamp(up * 0.75, 0.0, 0.36)) * veil * (0.25 + 1.25 * ray);
-  }
-  return sum;`,
-
-  bubbles: `
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 4; i++) {
-    float k = float(i), near = k / 3.0;
-    vec2 q = (p + vec2(k * 6.1, -t * mix(0.05, 0.13, near))) * mix(9.0, 3.2, near), cell = floor(q);
-    float a = hash(cell + k * 3.0), r = mix(0.14, 0.33, hash(cell + 4.6));
-    vec2 d = fract(q) - 0.5 - (0.48 - r) * vec2(sin(t * 0.7 + a * 6.3), cos(a * 20.0));
-    float l = length(d) / r;
-    float skin = smoothstep(1.0, 0.93, l) * pow(min(l, 1.0), 6.0), film = atan(d.y, d.x) * 0.159 + 0.5;
-    float shine = smoothstep(0.24, 0.05, length(d / r - vec2(-0.42, 0.45))) + 0.45 * smoothstep(0.12, 0.02, length(d / r - vec2(0.45, -0.5)));
-    sum += (shiftHue(uColor, 0.3 * sin(film * 6.2831853 + t * 0.6 + a * 6.0)) * (skin + 0.05 * step(l, 1.0)) + vec3(shine) * step(l, 1.0) * 0.9)
-      * step(0.35, hash(cell + 9.2)) * mix(0.35, 1.0, near);
   }
   return sum;`,
 
@@ -425,16 +438,19 @@ export const EFFECT_COLOR: Record<EffectId, string> = {
   chrome: '#a9c4ff',
   light: '#ffb45c',
   rainbow: '#ff3fa4',
-  snow: '#a8d4ff',
   fireworks: '#ffb03a',
   confetti: '#ff4f8b',
   aurora: '#2bffa0',
-  bubbles: '#5ad1ff',
   lava: '#ff3d6e',
   dots: '#ff4f6d',
   spiral: '#b05cff',
   tunnel: '#3fa9ff',
   code: '#2bff6a',
   lasers: '#38ff5e',
-  sequins: '#ffb02e'
+  sequins: '#ffb02e',
+  blocks: '#2f9bff',
+  maze: '#2f6bff',
+  invaders: '#4dff88',
+  snake: '#58ff6a',
+  breaker: '#ff4d6a'
 }

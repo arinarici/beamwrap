@@ -1,0 +1,314 @@
+import type { KINDS } from '../../../shared/content'
+
+/**
+ * Small games that play themselves, in the form `EFFECT_SOURCE` describes. A shader remembers nothing from one frame to
+ * the next, so all moves are either worked out beforehand and kept in a table, or follow from the time.
+ */
+export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
+  blocks: `
+  // One whole game, worked out beforehand: forty pieces that leave nothing behind, so that it can start over. For each of
+  // them the ten lowest rows before it lands, three bits for a cell; its four cells where it lands; its kind, the rows it
+  // fills, and how it is turned and how far it stands aside high up.
+  const uint ROWS[400] = uint[400](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 4718592u, 4718592u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 4720344u, 4718784u,
+    0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 4941528u, 4743360u, 24576u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1061906136u, 944267456u, 939548672u, 0u, 0u, 0u, 0u,
+    0u, 0u, 0u, 1061906136u, 944267480u, 939548888u, 24u, 0u, 0u, 0u, 0u, 0u, 0u, 1061906136u, 944267480u, 939548888u, 280u, 288u, 32u, 0u, 0u,
+    0u, 0u, 1061906136u, 944365784u, 940433624u, 98584u, 288u, 32u, 0u, 0u, 0u, 0u, 1061906136u, 944366296u, 940434136u, 99096u, 800u, 32u, 0u,
+    0u, 0u, 0u, 1061906136u, 944366296u, 940434136u, 123672u, 25376u, 27680u, 0u, 0u, 0u, 0u, 1061906136u, 944366296u, 942531288u, 2220824u,
+    2122528u, 2124832u, 0u, 0u, 0u, 0u, 1061906136u, 944366296u, 942531288u, 3269400u, 3302176u, 2255904u, 0u, 0u, 0u, 0u, 944366297u, 942531289u,
+    3269401u, 3302176u, 2255904u, 0u, 0u, 0u, 0u, 0u, 944366297u, 942531289u, 3269401u, 3302183u, 2255911u, 63u, 0u, 0u, 0u, 0u, 944366297u,
+    942531289u, 3269401u, 3302183u, 2256231u, 2943u, 2560u, 0u, 0u, 0u, 944366297u, 942531289u, 3269401u, 3302183u, 2256231u, 27519u, 27136u,
+    27648u, 0u, 0u, 20046617u, 20079399u, 2256231u, 27519u, 27136u, 27648u, 0u, 0u, 0u, 0u, 20046617u, 20079399u, 52587879u, 56650623u, 50358784u,
+    27648u, 0u, 0u, 0u, 0u, 186805607u, 190868351u, 50358784u, 27648u, 0u, 0u, 0u, 0u, 0u, 0u, 192703359u, 66873856u, 27648u, 0u, 0u, 0u, 0u, 0u,
+    0u, 0u, 192703359u, 603744768u, 604007424u, 67108864u, 0u, 0u, 0u, 0u, 0u, 0u, 603777536u, 604040192u, 67141632u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+    603777536u, 620555264u, 81821696u, 14680064u, 0u, 0u, 0u, 0u, 0u, 0u, 603777536u, 620555264u, 618692608u, 618659840u, 67108864u, 0u, 0u, 0u,
+    0u, 0u, 603778040u, 620555712u, 618693056u, 618659840u, 67108864u, 0u, 0u, 0u, 0u, 0u, 603778040u, 620555712u, 618702272u, 618669056u,
+    67108864u, 0u, 0u, 0u, 0u, 0u, 618702275u, 618669056u, 67108864u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 619750851u, 619848704u, 67239936u, 0u, 0u, 0u,
+    0u, 0u, 0u, 0u, 619750851u, 619848704u, 79036416u, 1474560u, 0u, 0u, 0u, 0u, 0u, 0u, 619750851u, 619848704u, 79036416u, 39223296u, 37748736u,
+    0u, 0u, 0u, 0u, 0u, 619849064u, 79036736u, 39223296u, 37748736u, 0u, 0u, 0u, 0u, 0u, 0u, 619849064u, 79064384u, 39226368u, 37751808u, 0u, 0u,
+    0u, 0u, 0u, 0u, 79064411u, 39226371u, 37751808u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 79064411u, 39246851u, 37936128u, 163840u, 0u, 0u, 0u, 0u, 0u, 0u,
+    173464579u, 172153856u, 134381568u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 173464579u, 172153856u, 134400000u, 147456u, 0u, 0u, 0u, 0u, 0u, 0u,
+    173464579u, 172940288u, 141477888u, 933888u, 0u, 0u, 0u, 0u, 0u, 0u, 173464611u, 172940324u, 141477892u, 933888u, 0u, 0u, 0u, 0u, 0u, 0u,
+    141478324u, 933888u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 141478324u, 934473u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+  const uint MOVE[40] = uint[40](387319558u, 50401794u, 604308500u, 688392473u, 823206433u, 1362248002u, 890578469u, 1125331747u, 877876292u,
+    1462191927u, 1429620038u, 805314576u, 810635328u, 1665291090u, 1416852580u, 940058648u, 1210595128u, 956901657u, 103228950u, 941172777u,
+    889529621u, 924194599u, 1210660921u, 570491410u, 875766819u, 536875280u, 621155606u, 891762214u, 1212626999u, 570495505u, 856953635u,
+    536875280u, 890512676u, 956901657u, 891499556u, 907421478u, 536940561u, 35725842u, 319820305u, 420939800u);
+  const int KIND[40] = int[40](32769, 122882, 40965, 98310, 180226, 122883, 106498, 122880, 57349, 40960, 106499, 131080, 229382, 212996, 172037,
+    81944, 98306, 131096, 49166, 98307, 114696, 188422, 98307, 237574, 229377, 163866, 114691, 172036, 163841, 221196, 245765, 196618, 81924,
+    98312, 57347, 212994, 180227, 81949, 188416, 90138);
+  // Games of ten columns, side by side. A wide mask has at least so many that there is room to fall.
+  vec2 room = uRoom / uSize;
+  float games = max(round(room.x * 1.2), max(ceil(room.x / room.y - 0.05), 1.0)), size = room.x / (games * 10.5);
+  vec2 q = (p + 0.5 * room) / size;
+  float game = floor(q.x / 10.5);
+  q.x -= game * 10.5 + 0.25;
+  if (q.x < 0.0 || q.x > 10.0 || q.y < 0.0) return vec3(0.0);
+  float clock = t * 1.25 + game * 17.0 + hash(vec2(game, 2.0)) * 6.0, u = fract(clock), bright = 1.0;
+  int n = int(mod(floor(clock), 40.0)), lines = (KIND[n] >> 3) & 1023, found = -1;
+  vec2 g = fract(q), cell = floor(q);
+  // What has landed. Full rows blink and go, from the middle out, and everything above them comes down.
+  bool going = lines != 0 && u < 0.6667;
+  if (cell.y < 10.0) {
+    found = int((ROWS[(going ? n : (n + 1) % 40) * 10 + int(cell.y)] >> uint(int(cell.x) * 3)) & 7u) - 1;
+    for (int i = 0; i < 4; i++) {
+      uint one = MOVE[n] >> uint(i * 8);
+      if ((lines == 0 || going) && ivec2(one & 15u, (one >> 4u) & 15u) == ivec2(cell)) {
+        found = KIND[n] & 7;
+        bright = 1.0 + 0.9 * (1.0 - smoothstep(0.0, 0.3, u));
+      }
+    }
+    if (going && ((lines >> int(cell.y)) & 1) == 1) {
+      bright = 1.8;
+      if (abs(q.x - 5.0) < (u - 0.16) / 0.48 * 5.0) found = -1;
+    }
+  }
+  // The next ones are on their way, three rows apart and one row at a time. High up they are turned and stand aside.
+  int first = max(1, int(floor((cell.y - 9.0) / 3.0 + u)));
+  for (int j = first; j < first + 5; j++) {
+    int k = (n + j) % 40, high = int(ceil((float(j) - u) * 3.0)), aside = ((KIND[k] >> 15) & 15) - 4;
+    int turns = min((KIND[k] >> 13) & 3, int(high >= 4) + int(high >= 6) + int(high >= 8));
+    ivec2 mid = ivec2(MOVE[k] & 15u, (MOVE[k] >> 4u) & 15u), to = mid + ivec2(sign(aside) * min(abs(aside), max(high - 4, 0)), high);
+    for (int i = 0; i < 4; i++) {
+      uint one = MOVE[k] >> uint(i * 8);
+      ivec2 c = ivec2(one & 15u, (one >> 4u) & 15u) - mid;
+      for (int r = 0; r < turns; r++) c = ivec2(-c.y, c.x);
+      if (to + c == ivec2(cell)) found = KIND[k] & 7;
+    }
+  }
+  if (found < 0) return vec3(0.0);
+  vec2 line = abs(g - 0.5);
+  float inner = smoothstep(0.36, 0.33, max(line.x, line.y));
+  float lit = mix(g.y > g.x ? (g.y + g.x > 1.0 ? 1.25 : 0.85) : (g.y + g.x > 1.0 ? 0.62 : 0.36), 0.92, inner);
+  vec3 tone = mix(shiftHue(uColor, float(found) / 7.0), vec3(1.0), max(lit - 0.9, 0.0) * 1.2 + (bright - 1.0) * 0.6);
+  return tone * lit * bright * smoothstep(0.495, 0.465, max(line.x, line.y));`,
+
+  maze: `
+  // One endless walk through a maze: at which step each cell comes, and which cell comes at each step.
+  const int STEP[64] = int[64](0, 1, 2, 3, 4, 5, 6, 7, 63, 30, 29, 28, 27, 26, 25, 8, 62, 31, 32, 33, 22, 23, 24, 9, 61, 40, 39, 34, 21, 16, 15,
+    10, 60, 41, 38, 35, 20, 17, 14, 11, 59, 42, 37, 36, 19, 18, 13, 12, 58, 43, 44, 45, 46, 47, 48, 49, 57, 56, 55, 54, 53, 52, 51, 50);
+  const int CELL[64] = int[64](0, 1, 2, 3, 4, 5, 6, 7, 15, 23, 31, 39, 47, 46, 38, 30, 29, 37, 45, 44, 36, 28, 20, 21, 22, 14, 13, 12, 11, 10, 9,
+    17, 18, 19, 27, 35, 43, 42, 34, 26, 25, 33, 41, 49, 50, 51, 52, 53, 54, 55, 63, 62, 61, 60, 59, 58, 57, 56, 48, 40, 32, 24, 16, 8);
+  vec2 room = uRoom / uSize, many = max(vec2(1.0), round(room)), tile = max(room / many, vec2(0.75));
+  vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 8.0;
+  // Every board is the same maze, some of them mirrored. The figures stay upright.
+  vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
+  f = 4.0 + (f - 4.0) * flip;
+  vec2 s = tile / min(tile.x, tile.y), cell = min(floor(f), 7.0), g = (f - cell - 0.5) * s;
+  int here = int(cell.y) * 8 + int(cell.x), step1 = STEP[here];
+  // Walls stand wherever the walk does not go on, but for a few openings.
+  float wall = length(abs(g) - 0.5 * s);
+  for (int i = 0; i < 4; i++) {
+    vec2 way = i == 0 ? vec2(1, 0) : i == 1 ? vec2(-1, 0) : i == 2 ? vec2(0, 1) : vec2(0, -1), next = cell + way;
+    bool inside = all(greaterThanEqual(next, vec2(0))) && all(lessThan(next, vec2(8)));
+    int gap = inside ? abs(STEP[int(next.y) * 8 + int(next.x)] - step1) : 9;
+    bool open = gap == 1 || gap == 63 || (inside && hash(floor(min(cell, next)) * 3.0 + abs(way) * 7.0) < 0.2);
+    if (!open) wall = min(wall, 0.5 * dot(s, abs(way)) - dot(g, way));
+  }
+  vec3 sum = mix(uColor, vec3(1.0), 0.25) * smoothstep(0.075, 0.045, abs(wall - 0.07)) + uColor * 0.10 * smoothstep(0.4, 0.0, wall);
+  sum *= step(0.03, wall) * 0.9 + 0.1;
+  float head = mod(t * 4.4 + hash(id) * 64.0, 64.0);
+  // What was eaten comes back when the walk is half way round again.
+  float since = mod(head - float(step1), 64.0);
+  bool big = step1 % 16 == 5;
+  float grain = big ? 0.17 * (0.8 + 0.2 * sin(t * 6.0)) : 0.075;
+  sum += vec3(1.0, 0.86, 0.66) * smoothstep(grain, grain - 0.035, length(g)) * step(42.0, since);
+  for (int i = 0; i < 4; i++) {
+    float k = float(i), along = mod(head - (i == 0 ? 0.0 : 3.6 + 2.6 * k + 0.7 * sin(t * 0.7 + k * 2.0)), 64.0);
+    int from = CELL[int(along)], to = CELL[(int(along) + 1) % 64];
+    vec2 a = vec2(from % 8, from / 8), b = vec2(to % 8, to / 8), way = b - a;
+    vec2 d = (f - 0.5 - mix(a, b, fract(along))) * s * flip;
+    way *= flip;
+    float r = length(d);
+    if (r > 0.6) continue;
+    if (i == 0) {
+      // The runner, with a mouth that opens towards where it goes.
+      vec2 to2 = vec2(dot(d, way), dot(d, vec2(-way.y, way.x)));
+      float jaw = abs(atan(to2.y, to2.x)) - 0.85 * abs(sin(t * 9.0));
+      vec2 eye = d - (way.x != 0.0 ? vec2(way.x * 0.02, 0.2) : vec2(0.2, way.y * 0.02));
+      float body = smoothstep(0.38, 0.345, r) * smoothstep(-0.02, 0.08, jaw * r + 0.02);
+      sum = mix(sum, vec3(1.0, 0.8, 0.12) * smoothstep(0.045, 0.07, length(eye)), body);
+    } else {
+      // The blobs behind it, on three wobbly feet, each with one big eye.
+      float feet = -0.25 - 0.07 * sin(d.x * 24.0 + t * 12.0);
+      float half1 = d.y > 0.02 ? r : max(abs(d.x), 0.0);
+      float body = smoothstep(0.36, 0.325, half1) * smoothstep(feet - 0.03, feet, d.y);
+      vec3 tone = shiftHue(vec3(1.0, 0.25, 0.3), k * 0.27 - 0.27);
+      float white = smoothstep(0.19, 0.16, length(d - vec2(0.0, 0.06))), dark = smoothstep(0.1, 0.075, length(d - vec2(0.0, 0.06) - way * 0.075));
+      sum = mix(sum, mix(mix(tone, vec3(1.0), white), vec3(0.02, 0.03, 0.1), dark), body);
+    }
+  }
+  return sum;`,
+
+  invaders: `
+  // Three kinds of visitors, two pictures each. Only their left half, as they are the same on both sides.
+  const uint LOOK[12] = uint[12](317701681u, 0u, 1156562482u, 0u, 632266732u, 0u, 2595201004u, 0u, 1692393282u, 0u, 317710148u, 0u);
+  // Everything stands on a grid of coarse pixels.
+  vec2 room = uRoom / uSize * 92.0;
+  float parts = max(1.0, round(room.x / 150.0)), wide = max(room.x / parts, 56.0);
+  float across = room.x < 56.0 ? p.x * 92.0 + 28.0 : p.x * 92.0 + 0.5 * room.x;
+  float part = floor(across / wide);
+  vec2 q = vec2(across - part * wide, p.y * 92.0 + 0.5 * room.y), dot1 = floor(q) + 0.5;
+  float columns = max(3.0, floor((wide - 22.0) / 11.0)), rows = clamp(floor(room.y * 0.5 / 11.0), 1.0, 14.0), all1 = columns * rows;
+  float each = max(0.42, 20.0 / all1), length1 = all1 * each + 1.5, clock = t + part * 7.3, wave = floor(clock / length1), now = mod(clock, length1);
+  vec3 sum = vec3(0.0);
+  // A few stars.
+  sum += uColor * 0.5 * step(0.9965, hash(dot1 + part * 91.0)) * (0.4 + 0.6 * sin(t * 2.0 + dot1.x));
+  float free = max(floor((wide - columns * 11.0) * 0.5 / 2.0) - 1.0, 1.0);
+  // Where the rows are: they go from side to side in jerks, and come down a little at each end.
+  float jerk = floor(now * 2.4), turn = mod(jerk + free, 4.0 * free), aside = 2.0 * (abs(turn - 2.0 * free) - free) * -1.0;
+  float down = 3.0 * min(floor((jerk + free) / (2.0 * free)), 5.0), top = room.y - 5.0 - down;
+  vec2 corner = vec2((wide - columns * 11.0) * 0.5 + aside, top - rows * 11.0);
+  vec2 slot = floor((dot1 - corner) / 11.0), in1 = dot1 - corner - slot * 11.0;
+  if (slot.x >= 0.0 && slot.x < columns && slot.y >= 0.0 && slot.y < rows) {
+    // Shot one after the other from the lowest row up. Neighbours swap, so that it does not look like a list.
+    float c = mod(slot.y, 2.0) > 0.5 ? columns - 1.0 - slot.x : slot.x, other = c + 1.0 - 2.0 * mod(c, 2.0);
+    c = other < columns ? other : c;
+    float hit = (slot.y * columns + c + 1.0) * each;
+    vec2 px = floor(in1) - vec2(1.0, 1.0);
+    if (now < hit) {
+      if (all(greaterThanEqual(px, vec2(0))) && all(lessThan(px, vec2(8)))) {
+        int kind = int(mod(rows - 1.0 - slot.y, 3.0)), bit = (7 - int(px.y)) * 4 + int(px.x < 4.0 ? px.x : 7.0 - px.x);
+        float on = float((LOOK[(kind * 2 + int(mod(jerk, 2.0))) * 2] >> uint(bit)) & 1u);
+        sum = mix(sum, shiftHue(uColor, float(kind) * 0.17), on);
+      }
+    } else if (now - hit < 0.28) {
+      vec2 d = in1 - vec2(5.0, 5.0);
+      float r = length(d), out1 = 2.0 + (now - hit) * 14.0;
+      sum += vec3(1.0, 0.95, 0.75) * step(abs(r - out1), 1.0) * step(0.35, abs(sin(atan(d.y, d.x) * 4.0)));
+    }
+  }
+  // The ship goes under its next target, stops, and fires.
+  float shot = floor(now / each), u = fract(now / each);
+  vec2 goal = vec2(0.0), aim = vec2(0.0);
+  for (int i = 0; i < 2; i++) {
+    float n = max(shot - 1.0 + float(i), 0.0), row = floor(n / columns), c = mod(n, columns), other = c + 1.0 - 2.0 * mod(c, 2.0);
+    c = other < columns ? other : c;
+    c = mod(row, 2.0) > 0.5 ? columns - 1.0 - c : c;
+    float when = (n + 1.0) * each, j2 = floor(when * 2.4 - 0.001), t2 = mod(j2 + free, 4.0 * free);
+    float x2 = (wide - columns * 11.0) * 0.5 - 2.0 * (abs(t2 - 2.0 * free) - free) + c * 11.0 + 5.0;
+    float y2 = room.y - 5.0 - 3.0 * min(floor((j2 + free) / (2.0 * free)), 5.0) - (rows - row) * 11.0 + 2.0;
+    if (i == 0) aim = vec2(x2, y2); else goal = vec2(x2, y2);
+  }
+  float ship = floor(mix(aim.x, goal.x, smoothstep(0.0, 0.4, u))) + 0.5;
+  vec2 d = vec2(abs(dot1.x - ship), dot1.y - 2.0);
+
+      float hull = d.y > 0.0 && ((d.y < 2.0 && d.x < 6.0) || (d.y < 4.0 && d.x < 5.0) || (d.y < 5.0 && d.x < 2.0) || (d.y < 7.0 && d.x < 1.0)) ? 1.0 : 0.0;
+  sum = mix(sum, mix(uColor, vec3(1.0), 0.65), hull);
+  if (shot < all1 && u > 0.4) {
+    float y = mix(9.0, goal.y, (u - 0.4) / 0.6);
+    sum = mix(sum, vec3(1.0), step(abs(dot1.x - ship), 0.6) * step(abs(dot1.y - y), 2.5));
+  }
+  // What they throw back.
+  for (int i = 0; i < 2; i++) {
+    float k = float(i), b = now * 0.55 + k * 0.5, n = floor(b), x = floor(hash(vec2(n, k + wave)) * (wide - 16.0)) + 8.5;
+    vec2 e = vec2(dot1.x - x - (mod(floor(dot1.y * 0.5) + floor(t * 8.0), 2.0) * 2.0 - 1.0) * 0.8, dot1.y - mix(room.y * 0.45, -6.0, fract(b)));
+    sum = mix(sum, shiftHue(vec3(1.0, 0.3, 0.25), k * 0.08), step(abs(e.x), 0.8) * step(abs(e.y), 3.5));
+  }
+  // Coarse pixels, with a hair between them.
+  vec2 edge1 = abs(fract(q) - 0.5);
+  return sum * mix(1.0, 0.55, smoothstep(0.38, 0.5, max(edge1.x, edge1.y)));`,
+
+  snake: `
+  // A walk that comes past every cell once: at which step each cell comes, and which cell comes at each step.
+  const int STEP[100] = int[100](0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 99, 54, 53, 52, 51, 6, 9, 16, 15, 14, 98, 55, 56, 57, 50, 7, 8, 17, 18, 19, 97,
+    84, 83, 58, 49, 48, 47, 34, 33, 20, 96, 85, 82, 59, 60, 61, 46, 35, 32, 21, 95, 86, 81, 72, 71, 62, 45, 36, 31, 22, 94, 87, 80, 73, 70, 63,
+    44, 37, 30, 23, 93, 88, 79, 74, 69, 64, 43, 38, 29, 24, 92, 89, 78, 75, 68, 65, 42, 39, 28, 25, 91, 90, 77, 76, 67, 66, 41, 40, 27, 26);
+  const int CELL[100] = int[100](0, 1, 2, 3, 4, 5, 15, 25, 26, 16, 6, 7, 8, 9, 19, 18, 17, 27, 28, 29, 39, 49, 59, 69, 79, 89, 99, 98, 88, 78, 68,
+    58, 48, 38, 37, 47, 57, 67, 77, 87, 97, 96, 86, 76, 66, 56, 46, 36, 35, 34, 24, 14, 13, 12, 11, 21, 22, 23, 33, 43, 44, 45, 55, 65, 75, 85,
+    95, 94, 84, 74, 64, 54, 53, 63, 73, 83, 93, 92, 82, 72, 62, 52, 42, 32, 31, 41, 51, 61, 71, 81, 91, 90, 80, 70, 60, 50, 40, 30, 20, 10);
+  vec2 room = uRoom / uSize, many = max(vec2(1.0), round(room / 1.1)), tile = max(room / many, vec2(0.8));
+  vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 10.0;
+  vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
+  f = 5.0 + (f - 5.0) * flip;
+  vec2 s = tile / min(tile.x, tile.y), cell = min(floor(f), 9.0), g = (f - cell - 0.5) * s;
+  int here = int(cell.y) * 10 + int(cell.x), step1 = STEP[here];
+  // An apple about every eleven steps. After eighteen of them it blinks and starts over.
+  float clock = floor(t * 7.5 + hash(id) * 190.0), round1 = floor(clock / 204.0), now = mod(clock, 204.0);
+  float eaten = floor(now / 11.0), spot = eaten * 11.0 + floor(hash(vec2(eaten, round1)) * 9.0);
+  if (spot <= now) { eaten += 1.0; spot = eaten * 11.0 + floor(hash(vec2(eaten, round1)) * 9.0); }
+  float body = 4.0 + eaten * 2.5, start = floor(hash(vec2(round1, 5.0) + id) * 100.0);
+  int since = int(mod(now + start - float(step1), 100.0));
+  vec3 sum = uColor * (mod(cell.x + cell.y, 2.0) > 0.5 ? 0.05 : 0.02);
+  vec2 edge1 = abs(q - round(q)) * tile;
+  sum += uColor * 0.4 * smoothstep(0.012, 0.008, min(edge1.x, edge1.y));
+  bool over = now >= 192.0;
+  if (!over && int(mod(spot + start, 100.0)) == step1) {
+    vec2 a = g * flip;
+    float r = length(a * vec2(1.0, 1.08) + vec2(0.0, 0.03)), leaf = length((a - vec2(0.1, 0.36)) * vec2(1.0, 1.9));
+    sum = mix(sum, vec3(1.0, 0.16, 0.14) + 0.5 * smoothstep(0.16, 0.05, length(a - vec2(-0.12, 0.1))), smoothstep(0.35, 0.31,
+    r + 0.02 * sin(t * 5.0)));
+    sum = mix(sum, vec3(0.3, 0.9, 0.3), smoothstep(0.15, 0.12, leaf));
+  }
+  if (float(since) < body && !(over && fract(now * 0.25) < 0.5)) {
+    int next = CELL[(step1 + 1) % 100], last = CELL[(step1 + 99) % 100];
+    vec2 to = (vec2(next % 10, next / 10) - cell) * s * 0.5, from = (vec2(last % 10, last / 10) - cell) * s * 0.5;
+    bool head = since == 0, tail = float(since) + 1.0 >= body;
+    float far = length(g), thick = mix(0.38, 0.25, float(since) / body);
+    if (!head) far = min(far, length(g - to * clamp(dot(g, to) / dot(to, to), 0.0, 1.0)));
+    if (!tail) far = min(far, length(g - from * clamp(dot(g, from) / dot(from, from), 0.0, 1.0)));
+    if (head) thick = 0.43;
+    float skin = smoothstep(thick, thick - 0.04, far), stripe = mod(float(step1), 2.0) > 0.5 ? 1.0 : 0.72;
+    vec3 tone = mix(uColor, shiftHue(uColor, 0.16), float(since) / body) * stripe;
+    tone = mix(tone, vec3(1.0), 0.35 * smoothstep(0.14, 0.02, far));
+    if (head) {
+      vec2 way = normalize(to), side = vec2(-way.y, way.x), e = vec2(dot(g, way) - 0.1, abs(dot(g, side)) - 0.17);
+      tone = mix(mix(uColor, vec3(1.0), 0.2), vec3(1.0), smoothstep(0.13, 0.1, length(e)));
+      tone = mix(tone, vec3(0.02), smoothstep(0.075, 0.05, length(e - vec2(0.04, 0.0))));
+    }
+    sum = mix(sum, tone, skin);
+  }
+  return sum;`,
+
+  breaker: `
+  // The ball meets one brick after the other, and the paddle is always there in time.
+  vec2 room = uRoom / uSize;
+  float parts = max(1.0, round(room.x / 1.4)), wide = max(room.x / parts, 0.55);
+  float across = room.x < 0.55 ? p.x + 0.275 : p.x + 0.5 * room.x, part = floor(across / wide);
+  vec2 q = vec2(across - part * wide, p.y + 0.5 * room.y);
+  float columns = max(4.0, round(wide / 0.15)), rows = clamp(floor(room.y * 0.4 / 0.066), 2.0, 12.0), all1 = columns * rows;
+  vec2 brick = vec2(wide / columns, 0.066);
+  float top = room.y - 0.07, low = top - rows * brick.y, each = max(0.52, 24.0 / all1);
+  float clock = t / each + part * 9.7, length1 = min(all1, 60.0) + 3.0, now = mod(clock, length1);
+  vec3 sum = vec3(0.0);
+  vec2 slot = floor(vec2(q.x / brick.x, (q.y - low) / brick.y));
+  if (slot.y >= 0.0 && slot.y < rows) {
+    // Odd rows go from the outside in, even ones from side to side.
+    float c = slot.x;
+    if (mod(slot.y, 2.0) > 0.5) c = c < ceil(columns * 0.5) ? 2.0 * c : 2.0 * (columns - 1.0 - c) + 1.0;
+    float gone = now - (slot.y * columns + c + 0.5);
+    vec2 g = (fract(vec2(q.x / brick.x, (q.y - low) / brick.y)) - 0.5) * brick, half1 = brick * 0.5 - 0.005;
+    float pop = clamp(gone * 2.2, 0.0, 1.0);
+    vec3 tone = shiftHue(uColor, slot.y / max(rows, 6.0) * 0.8);
+    vec2 in1 = half1 - abs(g);
+    float shape = smoothstep(0.0, 0.003, min(in1.x, in1.y));
+    float shine = 0.8 + 0.35 * smoothstep(0.008, 0.004, half1.y - g.y) - 0.3 * smoothstep(0.008, 0.004, half1.y + g.y);
+    if (gone < 0.0) sum = tone * shine * shape;
+    // It breaks into crumbs.
+    else if (pop < 1.0) sum = mix(tone, vec3(1.0), 0.7 - pop * 0.7) * step(pop, hash(floor(g / 0.011) + slot * 7.0)) * shape * (1.2 - pop);
+  }
+  float size = 0.017;
+  for (int j = 0; j < 7; j++) {
+    float at = max(now - float(j) * 0.022 / each * 0.8, 0.0), k = floor(at), u = at - k;
+    if (at > length1 - 2.5) break;
+    vec3 x = vec3(0.0);
+    float y = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float n = clamp(k - 1.0 + float(i), 0.0, all1 - 1.0), row = floor(n / columns), c = mod(n, columns);
+      if (mod(row, 2.0) > 0.5) c = mod(c, 2.0) < 0.5 ? c * 0.5 : columns - 1.0 - (c - 1.0) * 0.5;
+      x[i] = (c + 0.5) * brick.x;
+      if (i == 1) y = low + row * brick.y - size;
+    }
+    float left = mix(x.x, x.y, 0.5), right = mix(x.y, x.z, 0.5), floor1 = 0.085;
+    vec2 ball = u < 0.5 ? mix(vec2(left, floor1), vec2(x.y, y), u * 2.0) : mix(vec2(x.y, y), vec2(right, floor1), u * 2.0 - 1.0);
+    float far = length(q - ball), fade = 1.0 - float(j) / 7.0;
+    if (j == 0) {
+      sum = mix(sum, vec3(1.0), smoothstep(size, size - 0.004, far));
+      sum += vec3(1.0) * 0.0004 / (far * far + 0.002);
+      vec2 d = abs(q - vec2(clamp(mix(left, right, smoothstep(0.1, 0.9, u)), 0.09, wide - 0.09), 0.052)) - vec2(0.075, 0.0);
+      float pad = length(vec2(max(d.x, 0.0), d.y));
+      sum = mix(sum, mix(uColor, vec3(1.0), 0.75), smoothstep(0.016, 0.012, pad));
+      sum += uColor * 0.0006 / (pad * pad + 0.002);
+    } else sum += uColor * 0.55 * fade * smoothstep(size * fade, size * fade * 0.4, far);
+  }
+  return sum;`
+}

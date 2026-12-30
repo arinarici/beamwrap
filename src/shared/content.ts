@@ -6,14 +6,16 @@ import type { ParamValue, Shader } from './shader'
 /** The built-in effects, in the order and under the headings they have in the panel. */
 export const KINDS = {
   light: ['waves', 'sweep', 'edge', 'pulse', 'lasers'],
-  nature: ['smoke', 'bubbles', 'stars', 'aurora', 'snow'],
+  nature: ['aurora'],
   patterns: ['flow', 'lava', 'grid', 'dots', 'kaleidoscope', 'spiral', 'tunnel', 'code'],
   party: ['fireworks', 'confetti', 'sequins'],
+  /** They play themselves. */
+  games: ['blocks', 'maze', 'invaders', 'snake', 'breaker'],
   /** Made of the object's own shape. The others can bend to it, but do not need it. */
   surface: ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
 } as const
 /** No longer offered since 0.9. Projects that use them still show them. */
-const RETIRED = ['fire', 'water', 'lightning'] as const
+const RETIRED = ['fire', 'water', 'lightning', 'smoke', 'stars'] as const
 export type Kind = keyof typeof KINDS
 export type EffectId = (typeof KINDS)[Kind][number] | (typeof RETIRED)[number]
 export const EFFECTS: readonly EffectId[] = Object.values(KINDS).flat()
@@ -21,6 +23,9 @@ export const isEffect = (e: string): boolean => [...EFFECTS, ...RETIRED].some((k
 
 const SURFACE: readonly EffectId[] = KINDS.surface
 export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
+
+/** What a mix deals. Effects made from a shape are for single objects, and a game needs a mask of some size. */
+export const MIXED: readonly EffectId[] = [...KINDS.light, ...KINDS.nature, ...KINDS.patterns, ...KINDS.party]
 
 /** The effects there were up to 0.9. Mixes from then have a number below `NEW_MIX` and go on dealing only these, in this order. */
 const FIRST: readonly EffectId[] = [
@@ -168,10 +173,10 @@ function shuffled<T>(list: readonly T[], length: number, random: () => number): 
   return out
 }
 
-/** The effect and color that a mix puts on the mask at `index` of its group. Effects made from a shape are for single objects. */
+/** The effect and color that a mix puts on the mask at `index` of its group. */
 export function mixAt(seed: number, index: number): Pick<Effect, 'effect' | 'color'> {
   const at = <T>(list: readonly T[], seed: number): T => shuffled(list, index + 1, chance(seed))[index]
-  return { effect: at(seed < NEW_MIX ? FIRST : EFFECTS.filter((e) => !isSurfaceEffect(e)), seed), color: at(COLORS, seed + 1e6) }
+  return { effect: at(seed < NEW_MIX ? FIRST : MIXED, seed), color: at(COLORS, seed + 1e6) }
 }
 
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'

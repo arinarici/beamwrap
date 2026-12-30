@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EFFECTS, NEW_MIX, isSurfaceEffect, isValidItem, mixAt } from '../src/shared/content'
+import { MIXED, NEW_MIX, isValidItem, mixAt } from '../src/shared/content'
 import type { Content, Item } from '../src/shared/content'
 import { blocksOf, inGroup, restack, shownItems, tidyGroups } from '../src/shared/group'
 import type { Group, Member } from '../src/shared/group'
@@ -22,8 +22,7 @@ describe('groups', () => {
     expect(shown.every((c) => c.speed === 70 && c.size === 20 && c.mix === undefined)).toBe(true)
     // Neighbours never match, and none comes up much more often than another.
     expect(shown.every((c, i) => !i || (c.effect !== shown[i - 1].effect && c.color !== shown[i - 1].color))).toBe(true)
-    const ordinary = EFFECTS.filter((e) => !isSurfaceEffect(e))
-    for (const e of ordinary) expect([1, 2]).toContain(shown.filter((c) => c.effect === e).length)
+    for (const e of MIXED) expect([2, 3]).toContain(shown.filter((c) => c.effect === e).length)
     expect(shown).toEqual(masks.map((m) => shownItems(m, doc)[0].content))
     const again = { masks, groups: [group('g', item('mix', effect({ mix: NEW_MIX + 8 })))] }
     expect(shownItems(masks[0], again)).not.toEqual(shownItems(masks[0], doc))

@@ -232,6 +232,7 @@ Outline ${what} in it. Answer with one SVG in a code block and nothing else.
       nature: 'Nature',
       patterns: 'Patterns',
       party: 'Party',
+      games: 'Games',
       surface: 'Made from the object\u2019s shape'
     },
     reading: 'Reading the shape of this object…',
@@ -380,18 +381,21 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     chrome: 'Chrome',
     light: 'Moving light',
     rainbow: 'Rainbow',
-    snow: 'Snow',
     fireworks: 'Fireworks',
     confetti: 'Confetti',
     aurora: 'Aurora',
-    bubbles: 'Bubbles',
     lava: 'Lava lamp',
     dots: 'Dots',
     spiral: 'Spiral',
     tunnel: 'Tunnel',
     code: 'Falling code',
     lasers: 'Lasers',
-    sequins: 'Sequins'
+    sequins: 'Sequins',
+    blocks: 'Falling blocks',
+    maze: 'Maze chase',
+    invaders: 'Alien rows',
+    snake: 'Snake',
+    breaker: 'Brick breaker'
   },
   grid: {
     open: 'Grid…',
