@@ -36,7 +36,7 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   const int KIND[40] = int[40](32769, 122882, 40965, 98310, 180226, 122883, 106498, 122880, 57349, 40960, 106499, 131080, 229382, 212996, 172037,
     81944, 98306, 131096, 49166, 98307, 114696, 188422, 98307, 237574, 229377, 163866, 114691, 172036, 163841, 221196, 245765, 196618, 81924,
     98312, 57347, 212994, 180227, 81949, 188416, 90138);
-  // Games of ten columns, side by side. A wide mask has at least so many that there is room to fall.
+  // Games of ten columns, side by side. A wide place has at least so many that there is room to fall.
   vec2 room = uRoom / uSize;
   float games = max(round(room.x * 1.2), max(ceil(room.x / room.y - 0.05), 1.0)), size = room.x / (games * 10.5);
   vec2 q = (p + 0.5 * room) / size;
@@ -109,7 +109,7 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
     10, 60, 41, 38, 35, 20, 17, 14, 11, 59, 42, 37, 36, 19, 18, 13, 12, 58, 43, 44, 45, 46, 47, 48, 49, 57, 56, 55, 54, 53, 52, 51, 50);
   const int CELL[64] = int[64](0, 1, 2, 3, 4, 5, 6, 7, 15, 23, 31, 39, 47, 46, 38, 30, 29, 37, 45, 44, 36, 28, 20, 21, 22, 14, 13, 12, 11, 10, 9,
     17, 18, 19, 27, 35, 43, 42, 34, 26, 25, 33, 41, 49, 50, 51, 52, 53, 54, 55, 63, 62, 61, 60, 59, 58, 57, 56, 48, 40, 32, 24, 16, 8);
-  vec2 room = uRoom / uSize, many = max(vec2(1.0), round(room)), tile = max(room / many, vec2(0.75));
+  vec2 room = uRoom / uSize, many = round(room / min(room.x, room.y)), tile = room / many;
   vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 8.0;
   // Every board is the same maze, some of them mirrored. The figures stay upright.
   vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
@@ -165,9 +165,8 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   const uint LOOK[12] = uint[12](317701681u, 0u, 1156562482u, 0u, 632266732u, 0u, 2595201004u, 0u, 1692393282u, 0u, 317710148u, 0u);
   // Everything stands on a grid of coarse pixels.
   vec2 room = uRoom / uSize * 92.0;
-  float parts = max(1.0, round(room.x / 150.0)), wide = max(room.x / parts, 56.0);
-  float across = room.x < 56.0 ? p.x * 92.0 + 28.0 : p.x * 92.0 + 0.5 * room.x;
-  float part = floor(across / wide);
+  float parts = max(1.0, round(room.x / 150.0)), wide = room.x / parts;
+  float across = p.x * 92.0 + 0.5 * room.x, part = floor(across / wide);
   vec2 q = vec2(across - part * wide, p.y * 92.0 + 0.5 * room.y), dot1 = floor(q) + 0.5;
   float columns = max(3.0, floor((wide - 22.0) / 11.0)), rows = clamp(floor(room.y * 0.5 / 11.0), 1.0, 14.0), all1 = columns * rows;
   float each = max(0.42, 20.0 / all1), length1 = all1 * each + 1.5, clock = t + part * 7.3, wave = floor(clock / length1), now = mod(clock, length1);
@@ -212,8 +211,7 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   }
   float ship = floor(mix(aim.x, goal.x, smoothstep(0.0, 0.4, u))) + 0.5;
   vec2 d = vec2(abs(dot1.x - ship), dot1.y - 2.0);
-
-      float hull = d.y > 0.0 && ((d.y < 2.0 && d.x < 6.0) || (d.y < 4.0 && d.x < 5.0) || (d.y < 5.0 && d.x < 2.0) || (d.y < 7.0 && d.x < 1.0)) ? 1.0 : 0.0;
+  float hull = d.y > 0.0 && ((d.y < 2.0 && d.x < 6.0) || (d.y < 4.0 && d.x < 5.0) || (d.y < 5.0 && d.x < 2.0) || (d.y < 7.0 && d.x < 1.0)) ? 1.0 : 0.0;
   sum = mix(sum, mix(uColor, vec3(1.0), 0.65), hull);
   if (shot < all1 && u > 0.4) {
     float y = mix(9.0, goal.y, (u - 0.4) / 0.6);
@@ -237,7 +235,7 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   const int CELL[100] = int[100](0, 1, 2, 3, 4, 5, 15, 25, 26, 16, 6, 7, 8, 9, 19, 18, 17, 27, 28, 29, 39, 49, 59, 69, 79, 89, 99, 98, 88, 78, 68,
     58, 48, 38, 37, 47, 57, 67, 77, 87, 97, 96, 86, 76, 66, 56, 46, 36, 35, 34, 24, 14, 13, 12, 11, 21, 22, 23, 33, 43, 44, 45, 55, 65, 75, 85,
     95, 94, 84, 74, 64, 54, 53, 63, 73, 83, 93, 92, 82, 72, 62, 52, 42, 32, 31, 41, 51, 61, 71, 81, 91, 90, 80, 70, 60, 50, 40, 30, 20, 10);
-  vec2 room = uRoom / uSize, many = max(vec2(1.0), round(room / 1.1)), tile = max(room / many, vec2(0.8));
+  vec2 room = uRoom / uSize, many = round(room / min(room.x, room.y)), tile = room / many;
   vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 10.0;
   vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
   f = 5.0 + (f - 5.0) * flip;
@@ -283,8 +281,8 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   breaker: `
   // The ball meets one brick after the other, and the paddle is always there in time.
   vec2 room = uRoom / uSize;
-  float parts = max(1.0, round(room.x / 1.4)), wide = max(room.x / parts, 0.55);
-  float across = room.x < 0.55 ? p.x + 0.275 : p.x + 0.5 * room.x, part = floor(across / wide);
+  float parts = max(1.0, round(room.x / 1.4)), wide = room.x / parts;
+  float across = p.x + 0.5 * room.x, part = floor(across / wide);
   vec2 q = vec2(across - part * wide, p.y + 0.5 * room.y);
   float columns = max(4.0, round(wide / 0.15)), rows = clamp(floor(room.y * 0.4 / 0.066), 2.0, 12.0), all1 = columns * rows;
   vec2 brick = vec2(wide / columns, 0.066);

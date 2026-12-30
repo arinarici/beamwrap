@@ -1024,7 +1024,13 @@ export function raiseRow(ownerId: string, layer: number): void {
   change(null, editItems(ownerId, (items) => raiseLayer(items, layer)))
 }
 
-/** For pictures and text. */
+/** Width over height of the mask, or the masks, that an item is on. */
+export function aspectOf(itemId: string | null): number {
+  const frame = currentScene(get()).masks.find((m) => m.items.some((i) => i.id === itemId))?.frame
+  return frame ? quadAspect(frame) : 1
+}
+
+/** For pictures, text and games. */
 export function placeItem(id: string, key: string | null, place: Place): void {
   const content = findItem(id)?.content
   if (content) patchItem(id, key, { content: withPlace(content, place) })
@@ -1035,11 +1041,11 @@ export function turnItem(id: string, key: string | null, turn: number): void {
   if (content) patchItem(id, key, { content: withTurn(content, turn) })
 }
 
-/** Moves the picture or text being edited by about `dx`, `dy` screen pixels. */
+/** Moves the picture, text or game being edited by about `dx`, `dy` screen pixels. */
 export function nudgeItem(dx: number, dy: number): boolean {
   const { itemId } = get()
   const content = findItem(itemId)?.content
-  const from = content && placeOf(content)
+  const from = content && placeOf(content, aspectOf(itemId))
   if (!itemId || !from) return false
   const by = allowedStep(content, 1, { x: dx / 1000, y: dy / 1000 })
   placeItem(itemId, 'nudge', { ...from, x: from.x + by.x, y: from.y + by.y })

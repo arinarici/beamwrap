@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { cellQuads, insetQuad, quadSize, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
 import {
-  allowedStep, boxCorners, boxPoint, direction, inBox, movedPlace, pictureBox, placeOf, resizedPlace, sideBySide, textBox, textRoom, turnedBy, turnedRoom,
-  withPlace, withSide, withTurn
+  allowedStep, boxCorners, boxPoint, direction, gameBox, inBox, movedPlace, pictureBox, placeOf, resizedPlace, sideBySide, stretchedPlace, textBox, textRoom, turnedBy,
+  turnedRoom, withPlace, withSide, withTurn
 } from '../src/shared/place'
 import type { Box } from '../src/shared/place'
 import { turnOf } from '../src/shared/content'
-import type { TextContent } from '../src/shared/content'
+import type { Content, TextContent } from '../src/shared/content'
 import { flatOffsets, warper } from '../src/shared/surface'
 
 const start = { x: 0, y: 0, zoom: 1 }
@@ -118,7 +118,7 @@ describe('turned pictures', () => {
   it('moved text snaps with its own edges, wherever it started', () => {
     const left: TextContent = { ...text, side: 'left', x: 0.1 }
     const box = textBox(left, 0.4, 0.2, 2)
-    const moved = withPlace(left, movedPlace(placeOf(left)!, box, { x: 0.665, y: 0.21 }))
+    const moved = withPlace(left, movedPlace(placeOf(left, 2)!, box, { x: 0.665, y: 0.21 }))
     near(boxPoint(textBox(moved as TextContent, 0.4, 0.2, 2), 1, 0), { x: 1, y: 0.71 })
     const back = withPlace(text, movedPlace({ x: 0.1, y: 0.7, zoom: 1 }, textBox({ ...text, x: 0.1, y: 0.7 }, 0.4, 0.2, 2), { x: -0.103, y: -0.695 }))
     expect(JSON.stringify(back)).toBe(JSON.stringify(text))
@@ -165,6 +165,46 @@ describe('turned pictures', () => {
     const image = { kind: 'image' as const, imageId: '', name: '', fit: 'fit' as const, place }
     expect(withTurn(image, -30)).toMatchObject({ place: { ...place, turn: -30 } })
     expect(turnOf(image)).toBe(0)
+  })
+})
+
+describe('games in a mask', () => {
+  const game = { kind: 'effect' as const, effect: 'snake' as const, color: '', speed: 1, intensity: 1, size: 1 }
+  const resize = (c: Content, how: typeof resizedPlace, i: number, to: Pt): Content => withPlace(c, how(placeOf(c, 1.6)!, gameBox(c, 1.6), i, to))
+
+  it('fill it at any angle until they are moved or resized', () => {
+    expect(gameBox(game, 1.6)).toMatchObject({ x: 0.5, y: 0.5, w: 1, h: 1, turn: 0 })
+    for (const turn of [10, 90, -135]) {
+      const box = gameBox({ ...game, turn }, 1.6)
+      for (const x of [0.001, 0.999]) for (const y of [0.001, 0.999]) expect(inBox(box, { x, y }), `${turn}`).toBe(true)
+    }
+    expect(placeOf({ ...game, effect: 'waves' }, 1.6)).toBeNull()
+  })
+  it('are resized in proportion, or width and height apart', () => {
+    const half = gameBox(resize(game, resizedPlace, 2, { x: 0.5, y: 0.5 }), 1.6)
+    expect([half.w, half.h]).toEqual([0.5, 0.5])
+    const narrow = resize(game, stretchedPlace, 2, { x: 0.3, y: 0.99 })
+    const box = gameBox(narrow, 1.6)
+    expect(box.w).toBeCloseTo(0.3)
+    expect(box.h, 'settles on the edge').toBeCloseTo(1)
+    near(boxCorners(box)[0], { x: 0, y: 0 })
+    const smaller = gameBox(resize(narrow, resizedPlace, 2, { x: 0.15, y: 0.5 }), 1.6)
+    expect(smaller.w / smaller.h).toBeCloseTo(0.3)
+    expect(gameBox(resize(game, stretchedPlace, 2, { x: -1, y: -1 }), 1.6).w).toBeGreaterThan(0)
+  })
+  it('stretch along their own sides when turned, with the opposite corner still', () => {
+    const start = withPlace(game, { x: 0.1, y: 0, zoom: 0.5, stretch: 0.8, turn: 30 })
+    const before = gameBox(start, 1.6)
+    const after = gameBox(resize(start, stretchedPlace, 1, boxPoint(before, 1.5, -1)), 1.6)
+    expect(after.turn).toBe(30)
+    expect(after.w).toBeCloseTo(before.w * 1.25)
+    expect(after.h).toBeCloseTo(before.h)
+    near(boxCorners(after)[3], boxCorners(before)[3])
+  })
+  it('keep their angle in one place', () => {
+    const turned = withTurn(withPlace(game, { x: 0, y: 0, zoom: 0.5 }), 20)
+    expect(turned).toEqual({ ...game, turn: 20, place: { x: 0, y: 0, zoom: 0.5 } })
+    expect(withPlace(turned, placeOf(turned, 1.6)!)).toEqual(turned)
   })
 })
 

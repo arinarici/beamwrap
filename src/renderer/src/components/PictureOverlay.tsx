@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { isPicture, runsOf } from '../../../shared/content'
+import { isGame, isPicture, runsOf } from '../../../shared/content'
 import type { Content, Place } from '../../../shared/content'
 import type { Pt } from '../../../shared/geometry'
 import type { DistanceField } from '../../../shared/mask'
-import { allowedStep, boxCorners, boxPoint, inBox, movedPlace, placeOf, resizedPlace, turnedBy, withPlace, zoomedPlace } from '../../../shared/place'
+import { allowedStep, boxCorners, boxPoint, inBox, movedPlace, placeOf, resizedPlace, stretchedPlace, turnedBy, withPlace, zoomedPlace } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import type { Size } from '../../../shared/surface'
 import type { Scene } from '../../../shared/types'
 import { videoInfo } from '../lib/media'
 import { boxOutline, itemBox, maskSpace, pickAt } from '../lib/pictures'
 import type { MaskSpace } from '../lib/pictures'
-import { endDrag, findItem, pickItem, pickMask, placeItem, useStore } from '../store'
+import { endDrag, findItem, pickItem, pickMask, placeItem, turnItem, useStore } from '../store'
 import { TurnHandle } from './TurnHandle'
 
 const REACH = 16
@@ -34,6 +34,8 @@ interface Drag extends Target {
   x: number
   y: number
   moving: boolean
+  /** Where the pointer is now. */
+  to: Pt
 }
 
 /** Where to put the handle that turns a picture: above it, or as far that way as the preview goes. */
@@ -47,7 +49,7 @@ function turnHandle(centre: Pt, top: Pt, size: Size): Pt {
   return { x: centre.x + x * reach, y: centre.y + y * reach }
 }
 
-/** Click a picture or text on the preview to pick it, drag it to move it, the round handle to turn it. Pictures have corners to resize them. */
+/** Click a picture or text on the preview to pick it, drag it to move it, the round handle to turn it. Pictures and games have corners to resize them. */
 export function PictureOverlay({ size, scene, fields }: {
   size: Size
   scene: Scene
@@ -74,14 +76,14 @@ export function PictureOverlay({ size, scene, fields }: {
     const mask = masks.find((m) => m.id === on) ?? masks[0]
     const space = item && mask ? maskSpace(scene, mask) : null
     const box = item && space && itemBox(item, space, doc.images)
-    const place = item && placeOf(item.content)
+    const place = item && placeOf(item.content, space?.aspect ?? 1)
     if (!item || !space || !box || !place) return null
     return { content: item.content, place, box, space }
   }
   const active = located(itemId)
   const toPixels = (p: Pt): Pt => ({ x: p.x * size.width, y: p.y * size.height })
   const onScreen = (target: Target, i: number, j: number): Pt => toPixels(target.space.toProjector(boxPoint(target.box, i, j)))
-  const isResizable = !!active && isPicture(active.content)
+  const isResizable = !!active && (isPicture(active.content) || isGame(active.content))
   const corners = isResizable ? boxCorners(active.box).map((c) => toPixels(active.space.toProjector(c))) : []
   const centre = active && onScreen(active, 0, 0)
   const handle = active && centre && turnHandle(centre, onScreen(active, 0, -1), size)
@@ -114,7 +116,8 @@ export function PictureOverlay({ size, scene, fields }: {
     }
     if (!id || !target) return
     svg.current!.setPointerCapture(e.pointerId)
-    drag.current = { ...target, id, grip, from: target.space.toMask(p), x: e.clientX, y: e.clientY, moving: false }
+    const from = target.space.toMask(p)
+    drag.current = { ...target, id, grip, from, to: from, x: e.clientX, y: e.clientY, moving: false }
     endDrag()
   }
 
@@ -122,9 +125,14 @@ export function PictureOverlay({ size, scene, fields }: {
     const d = drag.current
     if (!d) return
     d.moving ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3
-    if (!d.moving) return
-    const to = d.space.toMask(pointer(e))
+    d.to = d.space.toMask(pointer(e))
+    if (d.moving) apply(d, e.shiftKey)
+  }
+
+  const apply = (d: Drag, isStretching: boolean): void => {
+    const { to } = d
     if (d.grip === 'turn') {
+      if (isGame(d.content)) return turnItem(d.id, 'drag-turn', turnedBy(d.box, d.from, to))
       const place = { ...d.place, turn: turnedBy(d.box, d.from, to) || undefined }
       // Its side of the mask turns with the text. Moving it back makes it turn around its own middle.
       const isAside = d.content.kind === 'text' && d.content.side && runsOf(d.content) !== 'along'
@@ -132,13 +140,32 @@ export function PictureOverlay({ size, scene, fields }: {
       return placeItem(d.id, 'drag-turn', box ? { ...place, x: place.x + d.box.x - box.x, y: place.y + d.box.y - box.y } : place)
     }
     const by = allowedStep(d.content, d.box.aspect, { x: to.x - d.from.x, y: to.y - d.from.y })
-    placeItem(d.id, 'drag-place', d.grip === 'move' ? movedPlace(d.place, d.box, by) : resizedPlace(d.place, d.box, d.grip, to))
+    const resized = isStretching && isGame(d.content) ? stretchedPlace : resizedPlace
+    placeItem(d.id, 'drag-place', d.grip === 'move' ? movedPlace(d.place, d.box, by) : resized(d.place, d.box, d.grip, to))
   }
 
   const onPointerUp = (): void => {
     drag.current = null
     endDrag()
   }
+
+  // Shift counts from the moment it is pressed, not from the next move.
+  const onShift = useRef((_isDown: boolean): void => {})
+  onShift.current = (isDown) => {
+    const d = drag.current
+    if (d?.moving && typeof d.grip === 'number') apply(d, isDown)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Shift') onShift.current(e.type === 'keydown')
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+    }
+  }, [])
 
   /** Goes from a group into the one mask under the pointer. */
   const onDoubleClick = (e: React.MouseEvent): void => {

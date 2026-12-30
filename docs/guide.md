@@ -91,6 +91,9 @@ turn it. It snaps to the middle and the edges of the mask, and to quarter turns.
 same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: blocks can fall
 in from the side, waves can run upwards.
 
+The small games are placed like pictures too, so that one fits the shelf or the box you want it on. Hold Shift while
+dragging a corner to change width and height separately. *Fill the mask* undoes all of it.
+
 ### Images and videos
 
 Videos can be MP4, MOV or WebM, up to what your Mac can decode. H.264 is the safe choice; ProRes does not play.

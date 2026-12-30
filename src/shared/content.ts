@@ -45,6 +45,8 @@ export interface Place {
   x: number
   y: number
   zoom: number
+  /** Width over height, both as shares of the mask. Unset is 1. Only games have this. */
+  stretch?: number
   /** Degrees clockwise. Unset is straight. */
   turn?: number
 }
@@ -78,6 +80,8 @@ export type Content =
       mix?: number
       /** Degrees clockwise, here and below. Unset is straight. */
       turn?: number
+      /** Where a game is played. Unset fills the mask, as all other effects do. */
+      place?: Place
     }
   | {
       kind: 'shader'; shaderId: string; speed: number; intensity: number; size: number; relief: number
@@ -125,6 +129,12 @@ export interface Item {
 export type Picture = Extract<Content, { kind: 'image' | 'video' }>
 
 type Effect = Extract<Content, { kind: 'effect' }>
+
+type Game = Effect & { effect: (typeof KINDS)['games'][number] }
+
+const GAMES: readonly EffectId[] = KINDS.games
+/** A game has a place of its own in the mask, like a picture. */
+export const isGame = (c: Content): c is Game => c.kind === 'effect' && c.mix === undefined && GAMES.includes(c.effect)
 
 type OwnEffect = Extract<Content, { kind: 'shader' }>
 
@@ -252,7 +262,7 @@ const isPercent = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v 
 const isColor = (v: unknown): boolean => isText(v) && /^#[0-9a-f]{6}$/i.test(v)
 
 const isTurn = (v: number): boolean => Math.abs(v) <= 180
-const isPlace = (p: Place): boolean => [p.x, p.y, p.zoom].every(Number.isFinite) && p.zoom > 0
+const isPlace = ({ x, y, zoom, stretch = 1 }: Place): boolean => [x, y, zoom, stretch].every(Number.isFinite) && zoom > 0 && stretch > 0
 
 const isValue = (v: unknown): boolean => typeof v === 'boolean' || Number.isFinite(v) || isColor(v)
 
@@ -266,7 +276,7 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
   if (c.kind === 'effect')
     return (
       isEffect(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent) &&
-      (c.mix === undefined || Number.isInteger(c.mix))
+      (c.mix === undefined || Number.isInteger(c.mix)) && (!c.place || isPlace(c.place))
     )
   if (c.kind === 'shader')
     return (

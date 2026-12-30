@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { COLORS, MAX_TILES, NEW_MIX, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
+import { COLORS, MAX_TILES, NEW_MIX, canTurn, isGame, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
@@ -13,7 +13,7 @@ import { keepShader, paramLabel } from '../lib/shaders'
 import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
-  addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, patchMasks, pickGroup, pickMask, placeItem, playAll, putShader,
+  addItem, aspectOf, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, patchMasks, pickGroup, pickMask, placeItem, playAll, putShader,
   openGrid, set, splitMask, toggleOutlines, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
@@ -285,7 +285,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
       )}
     </>
   )
-  const place = placeOf(c)
+  const place = placeOf(c, isGame(c) ? aspectOf(item.id) : 1)
   /** Up is more. Scrolling text has no place in the direction it runs. */
   const position = (axis: 'x' | 'y'): React.ReactNode => {
     const step = allowedStep(c, 1, axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 })
@@ -312,6 +312,16 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
       {t.content.recentre}
     </button>
   )
+  const zooming = place && (
+    <Slider
+      label={t.content.size}
+      value={Math.round(place.zoom * 100)}
+      min={MIN_ZOOM * 100}
+      max={MAX_ZOOM * 100}
+      unit="%"
+      onChange={(v) => placeItem(item.id, 'zoom', { ...place, zoom: v / 100 })}
+    />
+  )
   if (c.kind === 'color') return <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
   if (c.kind === 'effect')
     return (
@@ -327,8 +337,14 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         )}
         {slider('speed', c.speed)}
         {slider('intensity', c.intensity)}
-        {slider('size', c.size)}
+        {isGame(c) ? zooming : slider('size', c.size)}
         {canTurn(c) && turning}
+        {isGame(c) && <p className="muted">{t.content.gameHint}</p>}
+        {isGame(c) && c.place && (
+          <button className="wide" onClick={() => edit(null, { place: undefined })}>
+            {t.content.fits.fill}
+          </button>
+        )}
         {slider('relief', reliefOf(c), isSurfaceEffect(c.effect) ? t.content.relief : t.content.follow)}
         {usesRelief(c) && <ReliefView maskId={maskId} />}
         <h2>{c.mix === undefined ? t.content.otherEffect : t.content.oneEffect}</h2>
@@ -426,14 +442,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         value={c.fit}
         onChange={(fit) => edit(null, { fit, place: turn ? { ...CENTRED, turn } : undefined })}
       />
-      <Slider
-        label={t.content.size}
-        value={Math.round((c.place ?? CENTRED).zoom * 100)}
-        min={MIN_ZOOM * 100}
-        max={MAX_ZOOM * 100}
-        unit="%"
-        onChange={(v) => placeItem(item.id, 'zoom', { ...(c.place ?? CENTRED), zoom: v / 100 })}
-      />
+      {zooming}
       {turning}
       <p className="muted">{t.content.placeHint}</p>
       {recentre}

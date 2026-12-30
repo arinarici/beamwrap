@@ -1,10 +1,10 @@
-import { isPicture, isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
+import { isGame, isPicture, isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
 import type { Mat3, Quad } from '../../../shared/geometry'
 import { shownBox } from '../../../shared/mask'
 import type { DistanceField } from '../../../shared/mask'
-import { direction, pictureBox, textBox, textRoom, turnedRoom } from '../../../shared/place'
+import { direction, gameBox, pictureBox, textBox, textRoom, turnedRoom } from '../../../shared/place'
 import type { Box } from '../../../shared/place'
 import { SINK, sampleRelief } from '../../../shared/relief'
 import type { Relief } from '../../../shared/relief'
@@ -118,8 +118,8 @@ uniform vec4 uBox, uShapeBox, uMaskBox;
 uniform float uRelief, uGrow, uFeather, uAspect, uPhotoToFrame, uReveal, uTime, uIntensity, uSize;
 uniform float uPictureAspect, uShift, uShade, uLight;
 uniform float uTiles;
-uniform vec2 uTurn, uSpin, uRoom, uRun;
-uniform bool uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross, uDyed;
+uniform vec2 uTurn, uSpin, uAt, uRoom, uRun;
+uniform bool uBoxed, uWipe, uLeaving, uWholeFrame, uSeeThrough, uTint, uAcross, uDyed;
 
 // How much of what lies below is hidden. Colors are premultiplied by it.
 float cover = 1.0;
@@ -181,14 +181,20 @@ ${bends ? `  at += vec2(${SINK}) * shape.w * sqrt(uRelief * 0.5) / vec2(textureS
   float front = uReveal * 1.08;
   float arrived = uWipe ? 1.0 - smoothstep(front - 0.08, front, uv.x) : uReveal;
   a *= uLeaving ? 1.0 - arrived : arrived;
+  vec2 d = turned((uv - uAt) * vec2(uAspect, 1.0));
+  vec2 s = d / uRoom + 0.5, soft1 = max(fwidth(s), 1e-6);
 ${skip ? '  if (a <= 0.0) discard;' : ''}
-  vec2 d = turned((uv - 0.5) * vec2(uAspect, 1.0));
   vec2 p = d * vec2(1.0, -1.0) / uSize;
   vec2 lean = turned(shape.xy * vec2(1.0, -1.0)) * vec2(1.0, -1.0);
   normal = normalize(vec3(lean * uRelief, sqrt(max(1.0 - dot(shape.xy, shape.xy), 0.0)) + 1e-4));
   depth = shape.z;
-  vec3 color = effect(d / uRoom + 0.5, p, uTime, edge);
+  vec3 color = effect(s, p, uTime, edge);
   if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+  if (uBoxed) {
+    vec2 inside = clamp(1.0 + min(s, 1.0 - s) / soft1, 0.0, 1.0);
+    cover = inside.x * inside.y;
+    color *= cover;
+  }
   if (uTint) {
     float lit = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     color = mix(uColor * lit, vec3(1.0), pow(lit, 5.0) * 0.45);
@@ -248,6 +254,9 @@ interface Mix {
 const WHOLLY: Mix = { reveal: 1, wipe: false, leaving: false }
 
 const UNIT = rectQuad(0, 0, 1, 1)
+
+/** Width over height of the narrowest place that a game is laid out for at full size. */
+const NARROWEST = 0.61
 const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: true }
 
 function parseColor(hex: string): [number, number, number] {
@@ -719,13 +728,18 @@ export class SceneRenderer {
     gl.uniform4f(at('uShapeBox'), ...(relief?.source.box ?? ([0, 0, 1, 1] as const)))
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, relief?.texture ?? this.flat)
-    gl.uniform1f(at('uSize'), effect ? 2 ** ((effect.size - 50) / 25) : 1)
     gl.uniformMatrix3fv(at('uFrame'), true, frame)
     gl.uniform1f(at('uAspect'), aspect)
     // Text and pictures turn inside a box of their own.
     const spin = effect ? turnOf(effect) : 0
     gl.uniform2f(at('uSpin'), ...direction(spin))
-    gl.uniform2f(at('uRoom'), ...turnedRoom(spin, aspect))
+    // A game is laid out for the place it has. In a narrow one everything gets smaller, so that nothing is cut off.
+    const box = isGame(content) ? gameBox(content, aspect) : null
+    const [width, height] = box ? [box.w * aspect, box.h] : turnedRoom(spin, aspect)
+    gl.uniform1i(at('uBoxed'), box ? 1 : 0)
+    gl.uniform2f(at('uAt'), box?.x ?? 0.5, box?.y ?? 0.5)
+    gl.uniform2f(at('uRoom'), width, height)
+    gl.uniform1f(at('uSize'), box ? Math.min(height, width / NARROWEST) : effect ? 2 ** ((effect.size - 50) / 25) : 1)
     gl.uniform1f(at('uPhotoToFrame'), mask ? 1 / mask.height : 0)
     if (mask) this.maskBox(at, mask.photo, mask.source)
     gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)

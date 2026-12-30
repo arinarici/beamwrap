@@ -1,4 +1,4 @@
-import { isPicture, runsOf, turnOf } from './content'
+import { isGame, isPicture, runsOf, turnOf } from './content'
 import type { Content, Fit, Place, Side, TextContent } from './content'
 import type { Pt } from './geometry'
 
@@ -43,6 +43,18 @@ export function pictureBox(fit: Fit, place: Place | undefined, maskAspect: numbe
   return { x: 0.5 + x, y: 0.5 + y, w: (h * pictureAspect) / maskAspect, h, turn, aspect: maskAspect }
 }
 
+/** Until a game is moved or resized, it fills its mask at any angle. */
+function filling(turn: number, aspect: number): Place {
+  const [width, height] = turnedRoom(turn, aspect)
+  return { ...CENTRED, zoom: height, stretch: width / aspect / height }
+}
+
+/** Where a game is played. Its zoom is its height, as a share of the mask's. */
+export function gameBox(c: Content, aspect: number): Box {
+  const { x, y, zoom, stretch = 1, turn = 0 } = placeOf(c, aspect) ?? CENTRED
+  return { x: 0.5 + x, y: 0.5 + y, w: zoom * stretch, h: zoom, turn, aspect }
+}
+
 /** The room text has, in heights of the mask: as long as the mask is in the direction the text runs, and as high across it. */
 export function textRoom(turn: number, aspect: number): [number, number] {
   const [c, s] = spread(turn)
@@ -75,14 +87,19 @@ export function textBox(text: TextContent, width: number, height: number, aspect
   return { x: 0.5 + at.x, y: 0.5 + at.y, w: width / aspect, h: height, turn, aspect }
 }
 
-/** Null for what always fills its mask. */
-export function placeOf(c: Content): Place | null {
+/** Null for what always fills its mask. `aspect` is the mask's. */
+export function placeOf(c: Content, aspect: number): Place | null {
+  if (isGame(c)) return { ...(c.place ?? filling(c.turn ?? 0, aspect)), turn: c.turn }
   if (c.kind === 'text') return { x: c.x ?? 0, y: c.y ?? 0, zoom: 1, turn: c.turn }
   return isPicture(c) ? (c.place ?? CENTRED) : null
 }
 
 export function withPlace(c: Content, place: Place): Content {
   if (c.kind === 'text') return { ...c, x: place.x || undefined, y: place.y || undefined, turn: place.turn || undefined }
+  if (isGame(c)) {
+    const { turn, ...rest } = place
+    return { ...c, turn: turn || undefined, place: rest }
+  }
   return isPicture(c) ? { ...c, place } : c
 }
 
@@ -156,6 +173,20 @@ export function resizedPlace(start: Place, box: Box, i: number, to: Pt): Place {
   const zoom = clamp(start.zoom * along, MIN_ZOOM, MAX_ZOOM)
   const k = zoom / start.zoom / 2
   return { ...start, zoom, x: fixed.x + dx * k - 0.5, y: fixed.y + dy * k - 0.5 }
+}
+
+/** Like `resizedPlace`, but width and height change apart. An upright box settles on the edges of the mask. */
+export function stretchedPlace(start: Place, box: Box, i: number, to: Pt): Place {
+  const fixed = boxCorners(box)[(i + 2) % 4]
+  const [right, down] = [i === 1 || i === 2 ? 1 : -1, i > 1 ? 1 : -1]
+  const settled = (v: number): number => (box.turn ? undefined : [0, 1].find((edge) => Math.abs(v - edge) < SNAP)) ?? v
+  const [c, s] = direction(box.turn)
+  const x = (settled(to.x) - fixed.x) * box.aspect
+  const y = settled(to.y) - fixed.y
+  const w = clamp(((x * c + y * s) * right) / box.aspect, MIN_ZOOM, MAX_ZOOM)
+  const h = clamp((y * c - x * s) * down, MIN_ZOOM, MAX_ZOOM)
+  const centre = boxPoint({ ...box, ...fixed, w, h }, right, down)
+  return { ...start, x: centre.x - 0.5, y: centre.y - 0.5, zoom: h, stretch: w / h }
 }
 
 /** The box's new angle after the pointer went from `from` to `to` around it. Settles on quarter turns. */
