@@ -414,6 +414,5 @@ export const EFFECT_COLOR: Record<EffectId, string> = {
   blocks: '#2f9bff',
   maze: '#2f6bff',
   invaders: '#4dff88',
-  snake: '#58ff6a',
   breaker: '#ff4d6a'
 }

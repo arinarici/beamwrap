@@ -64,7 +64,7 @@ await new Session().run(async (s) => {
   s.ok('Shift stretches it, and the slider keeps its proportions')
 
   // Every game shows all of itself in a narrow place: nothing outside, and something at both sides.
-  for (const name of ['Snake', 'Brick breaker', 'Maze chase']) {
+  for (const name of ['Brick breaker', 'Maze chase']) {
     await page.locator('.tile', { hasText: name }).click()
     await projector.waitForTimeout(400)
     await is([0.4, 0.35, 0.2, 0.65], name, ([x, y, w, h]) => Math.abs(x - 0.4) < 0.02 && Math.abs(w - 0.2) < 0.025 && y > 0.33 && y + h < 1.02)
@@ -102,7 +102,7 @@ await new Session().run(async (s) => {
   await page.getByRole('button', { name: 'Next: add content' }).click()
   const projector = await s.openPreview()
   await projector.locator('canvas').waitFor()
-  await page.locator('.tile', { hasText: 'Snake' }).click()
+  await page.locator('.tile', { hasText: 'Maze chase' }).click()
 
   /** The upright lines that are as high as the mask, as shares of its width. A board has one on either side. */
   const lines = () =>
@@ -111,7 +111,7 @@ await new Session().run(async (s) => {
       const ctx = new OffscreenCanvas(width, height).getContext('2d')
       ctx.drawImage(c, 0, 0)
       const d = ctx.getImageData(0, 0, width, height).data
-      const isLit = (x, y) => d[(y * width + x) * 4 + 1] > 50
+      const isLit = (x, y) => d[(y * width + x) * 4 + 2] > 100
       const rows = Array.from({ length: height }, (_, y) => y).filter((y) => Array.from({ length: width }, (_, x) => x).some((x) => isLit(x, y)))
       const full = Array.from({ length: width }, (_, x) => x).filter((x) => rows.filter((y) => isLit(x, y)).length > rows.length * 0.9)
       const firsts = full.filter((x) => !full.includes(x - 1))

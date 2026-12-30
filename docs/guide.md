@@ -75,7 +75,7 @@ life, in the control panel or directly on the projected image.
 
 ## 4. Content
 
-Choose what each mask shows: one of 27 moving effects, [one of your own](#your-own-effects), an image, a video,
+Choose what each mask shows: one of 26 moving effects, [one of your own](#your-own-effects), an image, a video,
 text or a plain color. You can also drop an image or video onto the window. Everything takes on the surface's
 perspective by itself. While you edit an item, it stays on screen.
 
@@ -91,7 +91,7 @@ turn it. It snaps to the middle and the edges of the mask, and to quarter turns.
 same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: blocks can fall
 in from the side, waves can run upwards.
 
-The small games play inside the outline you drew: the snake goes up the neck of a guitar, and two shelves in one mask
+The small games play inside the outline you drew: the maze goes up the neck of a guitar, and two shelves in one mask
 get a game each. They can be placed by hand like pictures too. Hold Shift while dragging a corner to change width and
 height separately. *Fill the mask* lets the game use the whole mask again.
 

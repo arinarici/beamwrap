@@ -10,7 +10,7 @@ export const KINDS = {
   patterns: ['flow', 'lava', 'grid', 'dots', 'kaleidoscope', 'spiral', 'tunnel', 'code'],
   party: ['fireworks', 'sequins'],
   /** They play themselves. */
-  games: ['blocks', 'maze', 'invaders', 'snake', 'breaker'],
+  games: ['blocks', 'maze', 'invaders', 'breaker'],
   /** Made of the object's own shape. The others can bend to it, but do not need it. */
   surface: ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
 } as const

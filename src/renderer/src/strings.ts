@@ -394,7 +394,6 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     blocks: 'Falling blocks',
     maze: 'Maze chase',
     invaders: 'Alien rows',
-    snake: 'Snake',
     breaker: 'Brick breaker'
   },
   grid: {

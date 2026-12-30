@@ -169,7 +169,7 @@ describe('turned pictures', () => {
 })
 
 describe('games in a mask', () => {
-  const game = { kind: 'effect' as const, effect: 'snake' as const, color: '', speed: 1, intensity: 1, size: 1 }
+  const game = { kind: 'effect' as const, effect: 'maze' as const, color: '', speed: 1, intensity: 1, size: 1 }
   const resize = (c: Content, how: typeof resizedPlace, i: number, to: Pt): Content => withPlace(c, how(placeOf(c, 1.6)!, gameBox(c, 1.6), i, to))
 
   it('fill it at any angle until they are moved or resized', () => {

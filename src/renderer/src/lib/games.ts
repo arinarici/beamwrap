@@ -2,7 +2,7 @@ import { MAX_BOARDS } from '../../../shared/board'
 import type { KINDS } from '../../../shared/content'
 
 /** How many cells fit from side to side at the narrowest, for games that need a walk through every cell of their board. */
-export const CELLS: Partial<Record<string, number>> = { maze: 8, snake: 10 }
+export const CELLS: Partial<Record<string, number>> = { maze: 8 }
 
 /** What the games know about their boards: one for each part of the mask, or a single one where someone placed them. */
 export const GAME_TOOLS = `
@@ -271,56 +271,6 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   // Coarse pixels, with a hair between them.
   vec2 edge1 = abs(fract(q) - 0.5);
   return sum * mix(1.0, 0.55, smoothstep(0.38, 0.5, max(edge1.x, edge1.y)));`,
-
-  snake: `
-  // It follows a walk that comes past every cell once, so it never bites itself.
-  vec2 f, s;
-  int id = walkedBoard(uv, f, s);
-  if (id < 0) return vec3(0.0);
-  float all1 = uBoards[id].w, seed = float(id);
-  vec2 cell = min(floor(f), uBoards[id].xy - 1.0), g = (f - cell - 0.5) * s;
-  float step1 = stepAt(id, cell);
-  // An apple about every eleven steps. After enough of them it blinks and starts over.
-  float apart = clamp(floor(all1 / 9.0), 3.0, 11.0), length1 = max(floor(all1 * 0.18), 2.0) * apart + 6.0;
-  float clock = floor(t * 7.5 + hash(vec2(seed, 2.0)) * length1), round1 = floor(clock / length1), now = mod(clock, length1);
-  float eaten = floor(now / apart), spot = eaten * apart + floor(hash(vec2(eaten, round1)) * (apart - 2.0));
-  if (spot <= now) { eaten += 1.0; spot = eaten * apart + floor(hash(vec2(eaten, round1)) * (apart - 2.0)); }
-  float body = min(4.0 + eaten * 2.5 * min(all1 / 100.0, 1.0), all1 - 1.0), start = floor(hash(vec2(round1, 5.0) + seed) * all1);
-  float since = mod(now + start - step1, all1);
-  vec3 sum = uColor * (mod(cell.x + cell.y, 2.0) > 0.5 ? 0.05 : 0.02);
-  // A line around the whole board, whatever its shape.
-  float line = 1.0;
-  for (int i = 0; i < 4; i++) {
-    vec2 way = i == 0 ? vec2(1, 0) : i == 1 ? vec2(-1, 0) : i == 2 ? vec2(0, 1) : vec2(0, -1);
-    if (stepAt(id, cell + way) < 0.0) line = min(line, 0.5 * dot(s, abs(way)) - dot(g, way));
-  }
-  sum += uColor * 0.4 * (1.0 - smoothstep(0.08, 0.12, line));
-  bool over = now >= length1 - min(12.0, length1 * 0.15);
-  if (!over && mod(spot + start, all1) == step1) {
-    vec2 a = g;
-    float r = length(a * vec2(1.0, 1.08) + vec2(0.0, 0.03)), leaf = length((a - vec2(0.1, 0.36)) * vec2(1.0, 1.9));
-    sum = mix(sum, vec3(1.0, 0.16, 0.14) + 0.5 * smoothstep(0.16, 0.05, length(a - vec2(-0.12, 0.1))), smoothstep(0.35, 0.31,
-    r + 0.02 * sin(t * 5.0)));
-    sum = mix(sum, vec3(0.3, 0.9, 0.3), smoothstep(0.15, 0.12, leaf));
-  }
-  if (since < body && !(over && fract(now * 0.25) < 0.5)) {
-    vec2 to = (cellAt(id, step1 + 1.0) - cell) * s * 0.5, from = (cellAt(id, step1 + all1 - 1.0) - cell) * s * 0.5;
-    bool head = since == 0.0, tail = since + 1.0 >= body;
-    float far = length(g), thick = mix(0.38, 0.25, since / body);
-    if (!head) far = min(far, length(g - to * clamp(dot(g, to) / dot(to, to), 0.0, 1.0)));
-    if (!tail) far = min(far, length(g - from * clamp(dot(g, from) / dot(from, from), 0.0, 1.0)));
-    if (head) thick = 0.43;
-    float skin = smoothstep(thick, thick - 0.04, far), stripe = mod(step1, 2.0) > 0.5 ? 1.0 : 0.72;
-    vec3 tone = mix(uColor, shiftHue(uColor, 0.16), since / body) * stripe;
-    tone = mix(tone, vec3(1.0), 0.35 * smoothstep(0.14, 0.02, far));
-    if (head) {
-      vec2 way = normalize(to), side = vec2(-way.y, way.x), e = vec2(dot(g, way) - 0.1, abs(dot(g, side)) - 0.17);
-      tone = mix(mix(uColor, vec3(1.0), 0.2), vec3(1.0), smoothstep(0.13, 0.1, length(e)));
-      tone = mix(tone, vec3(0.02), smoothstep(0.075, 0.05, length(e - vec2(0.04, 0.0))));
-    }
-    sum = mix(sum, tone, skin);
-  }
-  return sum;`,
 
   breaker: `
   // The ball meets one brick after the other, and the paddle is always there in time.
