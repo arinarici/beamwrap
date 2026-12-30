@@ -268,21 +268,6 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   }
   return sum;`,
 
-  embers: `
-  vec3 sum = uColor * 0.28 * pow(uv.y, 3.0) * (0.5 + fbm(p * 2.5 - vec2(0.0, t * 0.5)));
-  for (int i = 0; i < 6; i++) {
-    float k = float(i), near = k / 5.0;
-    vec2 q = p + vec2(k * 4.1, -t * mix(0.1, 0.32, near));
-    q.x += 0.09 * (noise(vec2(q.y * 3.0, k * 9.0 + t * 0.2)) - 0.5) + 0.03 * sin(q.y * 11.0 + k * 2.0);
-    q *= mix(13.0, 5.0, near);
-    vec2 cell = floor(q), at = 0.25 + 0.5 * vec2(hash(cell + k), hash(cell + 8.8));
-    vec2 d = (fract(q) - at) * vec2(1.0, 0.7);
-    float life = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * (2.0 + 4.0 * hash(cell + 2.2)) + hash(cell + 4.4) * 40.0), 2.0);
-    float dot2 = dot(d, d), glow = 0.004 / (dot2 + 0.002) * smoothstep(0.24, 0.03, dot2 * 4.0) * step(0.45, hash(cell + 6.1));
-    sum += mix(uColor, vec3(1.0, 0.9, 0.6), smoothstep(0.012, 0.0, dot2)) * glow * life * mix(0.4, 1.0, near);
-  }
-  return sum;`,
-
   aurora: `
   vec3 sum = vec3(0.0);
   // Curtains one above the other, over and over, so that they fill the mask at any size.
@@ -293,33 +278,6 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
     float ray = 0.25 + 0.75 * noise(vec2(x * 11.0 + k * 5.0, t * 0.4)) * (0.45 + 0.55 * noise(vec2(x * 38.0, t * 0.8 + k)));
     float veil = smoothstep(-0.015, 0.035, up) * exp(-max(up, 0.0) * mix(11.0, 3.6, ray)) * smoothstep(0.84, 0.4, up);
     sum += shiftHue(uColor, clamp(up * 0.75, 0.0, 0.36)) * veil * (0.25 + 1.25 * ray);
-  }
-  return sum;`,
-
-  rain: `
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 4; i++) {
-    float k = float(i), near = k / 3.0;
-    float x = (p.x + p.y * 0.06 + k * 2.3) * mix(46.0, 17.0, near), lane = floor(x);
-    float y = p.y * mix(1.5, 0.75, near) + t * mix(0.8, 1.25, near) * (0.8 + 0.4 * hash(vec2(lane, k))) + hash(vec2(lane, k + 9.0)) * 19.0;
-    float drop = fract(y), on = step(0.4, hash(vec2(lane, floor(y) + k * 5.0)));
-    float body = smoothstep(0.0, 0.012, drop) * exp(-drop * mix(16.0, 9.0, near)), thin = abs(fract(x) - 0.5);
-    float head = smoothstep(0.035, 0.0, drop);
-    sum += (uColor + vec3(0.6) * head) * body * on * smoothstep(0.17, 0.04, thin) * mix(0.35, 1.1, near);
-  }
-  return sum;`,
-
-  ripples: `
-  vec3 sum = uColor * 0.04;
-  vec2 q = p * 1.7, home = floor(q);
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 cell = home + vec2(i, j);
-    float beat = t * 0.33 + hash(cell + 1.7), n = floor(beat), age = fract(beat);
-    vec2 at = cell + 0.15 + 0.7 * vec2(hash(cell + n * 3.1), hash(cell + n * 5.3 + 2.0));
-    float d = length(q - at), front = age * 1.15, away = d - front, b = away + 0.12, c = away + 0.22;
-    float ring = exp(-away * away * 900.0) + 0.55 * exp(-b * b * 1100.0) + 0.3 * exp(-c * c * 1300.0);
-    float splash = 0.006 / (d * d + 0.006) * exp(-age * 16.0) * smoothstep(0.0, 0.05, age) * smoothstep(0.6, 0.1, d);
-    sum += (shiftHue(uColor, age * 0.12) * ring * step(0.0, front - 0.02) + vec3(splash)) * pow(1.0 - age, 1.4) * 1.3;
   }
   return sum;`,
 
@@ -357,90 +315,12 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   vec3 tone = shiftHue(uColor, 0.09 * warm - 0.03);
   return body * (tone * (0.2 + 0.75 * light + 0.35 * m * m) + mix(uColor, vec3(1.0), 0.7) * pow(light, 22.0) * 0.8) + uColor * 0.2 * smoothstep(0.3, 1.0, field) * (1.0 - body);`,
 
-  hexagons: `
-  vec2 s = vec2(1.0, 1.7320508), q = p * 6.5;
-  vec2 a = mod(q, s) - s * 0.5, b = mod(q - s * 0.5, s) - s * 0.5;
-  vec2 g = dot(a, a) < dot(b, b) ? a : b, id = floor((q - g) * 2.0 + 0.5);
-  float side = 0.5 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.8660254)));
-  float own = hash(id), beat = pow(0.5 + 0.5 * sin(t * (0.6 + own) + own * 40.0), 5.0);
-  float wave = pow(0.5 + 0.5 * sin(dot(id, vec2(0.21, 0.16)) - t * 1.1), 6.0);
-  float lit = max(beat, wave), line = smoothstep(0.055, 0.03, abs(side - 0.045));
-  float fill = smoothstep(0.08, 0.11, side) * (0.55 + 0.9 * (0.5 - side));
-  return shiftHue(uColor, (own - 0.5) * 0.1) * (fill * lit + line * (0.16 + 0.7 * lit)) + vec3(0.25) * fill * pow(lit, 4.0);`,
-
-  glass: `
-  vec2 q = p * 3.6, home = floor(q), nearAt = vec2(0.0), nearCell = vec2(0.0);
-  float best = 9.0;
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 cell = home + vec2(i, j);
-    vec2 d = cell + 0.5 + 0.38 * sin(t * 0.35 + 6.2831853 * vec2(hash(cell), hash(cell + 7.1))) - q;
-    float l = dot(d, d);
-    if (l < best) { best = l; nearAt = d; nearCell = cell; }
-  }
-  float side = 9.0;
-  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-    vec2 cell = home + vec2(i, j);
-    vec2 d = cell + 0.5 + 0.38 * sin(t * 0.35 + 6.2831853 * vec2(hash(cell), hash(cell + 7.1))) - q;
-    if (dot(d - nearAt, d - nearAt) > 1e-4) side = min(side, dot(0.5 * (nearAt + d), normalize(d - nearAt)));
-  }
-  float own = hash(nearCell + 2.6), glow = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(t * 0.7 + own * 40.0), 2.0);
-  float pane = smoothstep(0.02, 0.045, side), grain = 0.75 + 0.5 * noise(q * 5.0 + own * 50.0);
-  return shiftHue(uColor, own * 0.75) * pane * glow * grain * (0.75 + 0.6 * exp(-side * 6.0)) + vec3(0.22) * pane * exp(-(side - 0.09) * (side - 0.09) * 900.0) * glow;`,
-
-  loops: `
-  vec2 q = p * 5.0, cell = floor(q), f = fract(q);
-  float flip = step(0.5, hash(cell)), parity = mod(cell.x + cell.y, 2.0);
-  if (flip > 0.5) f.x = 1.0 - f.x;
-  vec2 c = f.x + f.y < 1.0 ? f : 1.0 - f;
-  float away = abs(length(c) - 0.5), way = atan(c.x, c.y) / 3.14159265;
-  // Every arc joins an upright side to a level one, so light that runs the other way in every other cell never breaks off.
-  float light = pow(0.5 + 0.5 * cos(6.2831853 * (mix(way, 1.0 - way, parity) - t * 0.35)), 3.0);
-  float line = smoothstep(0.085, 0.055, away), glow = max(0.012 / (away * away + 0.02) - 0.09, 0.0);
-  vec3 tone = shiftHue(uColor, 0.2 * sin(p.x * 1.7 + t * 0.3) + 0.1 * sin(p.y * 2.3 - t * 0.2));
-  return tone * (line * (0.16 + 0.95 * light) + glow * (0.1 + 0.9 * light)) + vec3(0.5) * line * pow(light, 4.0);`,
-
-  blocks: `
-  // Pillars that push out of the wall, seen a little from above. Follows the view from pillar to pillar.
-  vec2 lean = vec2(-0.55, 0.75), q = p * 5.0, at = q + lean, cell = floor(at);
-  float z = 1.0;
-  vec3 color = vec3(0.0);
-  vec2 through = vec2(0.0);
-  for (int i = 0; i < 5; i++) {
-    float own = hash(cell), h = 0.08 + 0.87 * pow(0.5 + 0.5 * sin(t * (0.45 + 0.35 * own) + own * 30.0 + dot(cell, vec2(0.5, 0.35))), 1.6);
-    vec3 tone = shiftHue(uColor, (own - 0.5) * 0.14);
-    if (z <= h) {
-      float shade = through.x > 0.5 ? 0.34 : 0.13;
-      return tone * shade * (0.35 + 0.65 * z / h);
-    }
-    vec2 f = at - cell, left = vec2(f.x > 0.0 ? (1.0 - f.x) / 0.55 : 9.0, f.y / 0.75);
-    float step_ = min(left.x, left.y), low = z - step_;
-    if (low <= h) {
-      vec2 top = at - lean * (z - h) - cell, rim = min(top, 1.0 - top);
-      float line = smoothstep(0.05, 0.015, min(rim.x, rim.y));
-      return tone * (0.12 + 0.85 * h * h) + mix(tone, vec3(1.0), 0.6) * line * (0.1 + 0.7 * h);
-    }
-    through = left.x < left.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-    at -= lean * step_;
-    cell += left.x < left.y ? vec2(1.0, 0.0) : vec2(0.0, -1.0);
-    z = low;
-  }
-  return color;`,
-
   dots: `
   vec2 q = mat2(0.7071, 0.7071, -0.7071, 0.7071) * p * 13.0, cell = floor(q);
   vec2 at = mat2(0.7071, -0.7071, 0.7071, 0.7071) * (cell + 0.5) / 13.0;
   float wave = sin(length(at - 0.35 * vec2(cos(t * 0.4), sin(t * 0.53))) * 9.0 - t * 1.6) + sin(dot(at, vec2(3.1, 4.7)) + t * 0.9);
   float r = 0.06 + 0.43 * smoothstep(-1.6, 1.8, wave), d = length(fract(q) - 0.5), px = fwidth(q.x) + 1e-4;
   return shiftHue(uColor, wave * 0.07) * (1.0 - smoothstep(r - px, r + px, d)) * (0.45 + 0.6 * smoothstep(-1.5, 1.8, wave));`,
-
-  candy: `
-  float q = (p.x + p.y) * 3.2 - t * 0.35, f = fract(q), px = fwidth(q) + 1e-4;
-  float wide = smoothstep(0.0, px, f) * (1.0 - smoothstep(0.5 - px, 0.5, f));
-  float thin = smoothstep(0.7, 0.7 + px, f) * (1.0 - smoothstep(0.8 - px, 0.8, f));
-  float shine = (p.x - p.y) * 1.6 - t * 0.7, gloss = 0.86 + 0.14 * sin(shine * 1.7), glint = pow(0.5 + 0.5 * sin(shine), 24.0);
-  // Beside a white stripe the other one is dark.
-  float pale = min(uColor.r, min(uColor.g, uColor.b));
-  return mix(vec3(0.92) * smoothstep(0.85, 0.5, pale), uColor, max(wide, thin)) * gloss + vec3(0.4) * glint * max(wide, thin);`,
 
   spiral: `
   float r = length(p) + 1e-3, a = atan(p.y, p.x) / 6.2831853;
@@ -460,23 +340,6 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   float panel = step(0.72, own) * (0.35 + 0.65 * sin(t * 2.0 + own * 60.0) * sin(t * 2.0 + own * 60.0));
   float air = smoothstep(0.03, 0.75, far);
   return shiftHue(uColor, 0.35 * (1.0 - air)) * (line * 1.1 + panel * 0.5 + 0.05) * air;`,
-
-  cracks: `
-  vec2 q = p * 2.6;
-  q += 0.32 * (vec2(fbm(q * 2.1), fbm(q * 2.1 + 9.0)) - 0.5) + 0.05 * (vec2(noise(q * 14.0), noise(q * 14.0 + 4.0)) - 0.5);
-  vec2 home = floor(q), nearAt = vec2(0.0);
-  float best = 9.0, side = 9.0;
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 cell = home + vec2(i, j), d = cell + 0.1 + 0.8 * vec2(hash(cell), hash(cell + 7.1)) - q;
-    if (dot(d, d) < best) { best = dot(d, d); nearAt = d; }
-  }
-  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-    vec2 cell = home + vec2(i, j), d = cell + 0.1 + 0.8 * vec2(hash(cell), hash(cell + 7.1)) - q;
-    if (dot(d - nearAt, d - nearAt) > 1e-4) side = min(side, dot(0.5 * (nearAt + d), normalize(d - nearAt)));
-  }
-  float breath = 0.5 + 0.5 * sin(t * 0.7 + 3.0 * noise(p * 1.5 + t * 0.1)), open = 0.008 + 0.05 * breath * breath * noise(p * 2.2 + 3.0);
-  float heat = 0.6 + 0.4 * noise(p * 6.0 - vec2(0.0, t * 0.8)), core = smoothstep(open + 0.012, open * 0.4, side);
-  return mix(uColor, vec3(1.0, 0.93, 0.72), core * 0.75) * core * heat * 1.3 + uColor * exp(-side * mix(26.0, 9.0, breath)) * 0.55 * heat;`,
 
   code: `
   vec2 q = p * vec2(17.0, 13.0), cell = floor(q), f = fract(q);
@@ -565,21 +428,12 @@ export const EFFECT_COLOR: Record<EffectId, string> = {
   snow: '#a8d4ff',
   fireworks: '#ffb03a',
   confetti: '#ff4f8b',
-  embers: '#ff6a1f',
   aurora: '#2bffa0',
-  rain: '#6fb7ff',
-  ripples: '#38b6ff',
   bubbles: '#5ad1ff',
   lava: '#ff3d6e',
-  hexagons: '#ff9a2e',
-  glass: '#ff5a3c',
-  loops: '#38f0d0',
-  blocks: '#4f8dff',
   dots: '#ff4f6d',
-  candy: '#ff1f3d',
   spiral: '#b05cff',
   tunnel: '#3fa9ff',
-  cracks: '#ff6b1a',
   code: '#2bff6a',
   lasers: '#38ff5e',
   sequins: '#ffb02e'

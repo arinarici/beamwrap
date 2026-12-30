@@ -5,17 +5,19 @@ import type { ParamValue, Shader } from './shader'
 
 /** The built-in effects, in the order and under the headings they have in the panel. */
 export const KINDS = {
-  light: ['waves', 'sweep', 'edge', 'pulse', 'lightning', 'lasers'],
-  nature: ['fire', 'embers', 'smoke', 'water', 'rain', 'ripples', 'bubbles', 'stars', 'aurora'],
-  patterns: ['flow', 'lava', 'grid', 'hexagons', 'glass', 'loops', 'dots', 'kaleidoscope', 'code'],
-  illusions: ['tunnel', 'blocks', 'cracks', 'spiral'],
-  party: ['snow', 'fireworks', 'confetti', 'candy', 'sequins'],
+  light: ['waves', 'sweep', 'edge', 'pulse', 'lasers'],
+  nature: ['smoke', 'bubbles', 'stars', 'aurora', 'snow'],
+  patterns: ['flow', 'lava', 'grid', 'dots', 'kaleidoscope', 'spiral', 'tunnel', 'code'],
+  party: ['fireworks', 'confetti', 'sequins'],
   /** Made of the object's own shape. The others can bend to it, but do not need it. */
   surface: ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
 } as const
+/** No longer offered since 0.9. Projects that use them still show them. */
+const RETIRED = ['fire', 'water', 'lightning'] as const
 export type Kind = keyof typeof KINDS
-export type EffectId = (typeof KINDS)[Kind][number]
+export type EffectId = (typeof KINDS)[Kind][number] | (typeof RETIRED)[number]
 export const EFFECTS: readonly EffectId[] = Object.values(KINDS).flat()
+export const isEffect = (e: string): boolean => [...EFFECTS, ...RETIRED].some((known) => known === e)
 
 const SURFACE: readonly EffectId[] = KINDS.surface
 export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
@@ -258,7 +260,7 @@ export function isValidItem(i: Item, has: (kind: 'image' | 'shader', id: string)
   if (c.kind === 'color') return isColor(c.color)
   if (c.kind === 'effect')
     return (
-      EFFECTS.includes(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent) &&
+      isEffect(c.effect) && isColor(c.color) && [c.speed, c.intensity, c.size, reliefOf(c)].every(isPercent) &&
       (c.mix === undefined || Number.isInteger(c.mix))
     )
   if (c.kind === 'shader')

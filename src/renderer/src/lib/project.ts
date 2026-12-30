@@ -1,5 +1,5 @@
 import { relink } from '../../../shared/align'
-import { isValidItem } from '../../../shared/content'
+import { isEffect, isValidItem } from '../../../shared/content'
 import type { Item } from '../../../shared/content'
 import { tidyGroups } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
@@ -178,12 +178,16 @@ export async function deserialize(text: string): Promise<Doc> {
     )
   )
   const { shaders = {} } = file
+  // An effect this version does not have is no reason to lose a whole project.
+  const known = (items: Item[]): Item[] =>
+    items.map((i) => (i.content.kind === 'effect' && !isEffect(i.content.effect) ? { ...i, content: { ...i.content, effect: 'waves' } } : i))
   if (!Object.values(shaders).every(isShader)) throw new Error('Bad effect')
   const checkItems = (items: Item[]): void => {
     if (!items.every((i) => isValidItem(i, (kind, id) => id in (kind === 'image' ? images : shaders)))) throw new Error('Bad content')
   }
-  const groups = (file.groups ?? []).map(({ id, name, items, whole, reaction }): Group => {
+  const groups = (file.groups ?? []).map(({ id, name, items: saved, whole, reaction }): Group => {
     if (typeof id !== 'string' || typeof name !== 'string' || typeof whole !== 'boolean') throw new Error('Bad group')
+    const items = known(saved)
     checkItems(items)
     return { id, name, items, whole, reaction: readReaction(reaction) }
   })
@@ -204,7 +208,7 @@ export async function deserialize(text: string): Promise<Doc> {
       if (!/^#[0-9a-f]{6}$/i.test(info.color)) throw new Error('Bad color')
       checkShapes(shapes)
       for (let p = part; p; p = p.parent) if (p.outline) checkShapes([p.outline])
-      const items = saved.map((i) => ({ ...i, layer: i.layer ?? 0 }))
+      const items = known(saved).map((i) => ({ ...i, layer: i.layer ?? 0 }))
       checkItems(items)
       const layers: MaskLayers = {
         width,

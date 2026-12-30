@@ -50,7 +50,7 @@ group up or down to change that.
 The copy button puts a copy right in front, with the same shape and content, and the copy moves with the
 original when you align it. Shrink its edge and give it another effect, and the one behind shows around it. To
 blend them, set *Dark parts* to *See-through* in *Content*: the masks behind then show wherever the one in front
-is dark, such as waves between flashes of lightning.
+is dark, such as waves in a sky full of stars.
 
 *Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together; see
 [Groups](#groups).
@@ -75,7 +75,7 @@ life, in the control panel or directly on the projected image.
 
 ## 4. Content
 
-Choose what each mask shows: one of 39 moving effects, [one of your own](#your-own-effects), an image, a video,
+Choose what each mask shows: one of 27 moving effects, [one of your own](#your-own-effects), an image, a video,
 text or a plain color. You can also drop an image or video onto the window. Everything takes on the surface's
 perspective by itself. While you edit an item, it stays on screen.
 
@@ -88,8 +88,8 @@ never on the projector.
 
 Drag an image or video in the preview to move it, drag a corner or scroll to resize it, drag the round handle to
 turn it. It snaps to the middle and the edges of the mask, and to quarter turns. Text can be moved and turned the
-same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: fire can come
-from the side, waves can run upwards.
+same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: snow can blow
+in from the side, waves can run upwards.
 
 ### Images and videos
 
@@ -145,7 +145,7 @@ that: contours, depth scan, liquid, chrome, moving light and rainbow.
 
 With the *Follow the surface* slider, the patterns of the other effects sink into hollows and rise over bumps.
 Images and videos have the same slider, and *Light and shadow* to light them by the object's shape. Both start at 0:
-they suit smoke, water and textures more than faces and logos.
+they suit smoke, waves and textures more than faces and logos.
 
 The panel shows what was read. It works best on objects with some shape to them, photographed large and evenly lit;
 on a flat wall there is little to follow.
