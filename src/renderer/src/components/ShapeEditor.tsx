@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Pt } from '../../../shared/geometry'
 import {
   bendEdge, boundsOf, circle, corner, encloses, frameAround, hitTest, insertPoint, middleOf, moveAll, moveHandle, movePenPoint,
-  pullBox, rectangle, resizeAll, toPath, turnAll, turnBetween
+  pullBox, rectangle, resizeAll, stretchAll, toPath, turnAll, turnBetween
 } from '../../../shared/shape'
 import type { Box, Hit, PenPoint, Shape } from '../../../shared/shape'
 import type { Size } from '../../../shared/surface'
@@ -33,7 +33,9 @@ type Drag =
   | { kind: 'place'; at: Pt }
   /** Pulling open a rectangle or circle. */
   | { kind: 'box'; from: Pt; to: Pt }
-  | { kind: 'edit'; hit: Hit | Grip; from: Pt; before: PenPoint[]; frame: Frame | null; moved: boolean }
+  | { kind: 'edit'; hit: Hit | Grip; from: Pt; to: Pt; before: PenPoint[]; frame: Frame | null; moved: boolean }
+
+type Keys = Pick<React.PointerEvent | KeyboardEvent, 'shiftKey' | 'altKey'>
 
 const ARROWS: Record<string, Pt> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -129,21 +131,25 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   }
   const grab = (p: Pt): Hit | Grip | null => (draft.length ? null : (grip(p) ?? hitTest(shapes, picked, p, 12 * px)))
 
-  const edited = (d: Extract<Drag, { kind: 'edit' }>, to: Pt, alt: boolean): PenPoint[] => {
-    const { hit, before, from } = d
+  const edited = ({ hit, before, from, to }: Extract<Drag, { kind: 'edit' }>, { shiftKey, altKey }: Keys): PenPoint[] => {
     const by = { x: to.x - from.x, y: to.y - from.y }
     if (hit.kind === 'inside') return moveAll(before, by)
     if (hit.kind === 'turn') return turnAll(before, turnBetween(before, from, to))
-    if (hit.kind === 'corner') return resizeAll(before, hit.index, by, 10 * px, alt)
+    if (hit.kind === 'corner') return (shiftKey ? stretchAll : resizeAll)(before, hit.index, by, 10 * px, altKey)
     const p = before[hit.index]
     if (hit.kind === 'point') return movePenPoint(before, hit.index, onPhoto({ x: p.x + by.x, y: p.y + by.y }))
     if (hit.kind === 'edge') return bendEdge(before, hit.index, hit.t, to)
     const old = p[hit.side]!
-    return moveHandle(before, hit.index, hit.side, { x: old.x + by.x, y: old.y + by.y }, alt)
+    return moveHandle(before, hit.index, hit.side, { x: old.x + by.x, y: old.y + by.y }, altKey)
+  }
+  const edit = (d: Extract<Drag, { kind: 'edit' }>, keys: Keys): void => {
+    const turned =
+      d.hit.kind === 'turn' && d.frame ? { frame: d.frame, degrees: turnBetween(d.before, d.from, d.to) } : undefined
+    preview({ shapeId: d.hit.shapeId, points: edited(d, keys), turned })
   }
 
   /** What a drag has drawn so far, or null while it could still be a click. */
-  const pull = (d: Extract<Drag, { kind: 'box' }>, { shiftKey, altKey }: { shiftKey: boolean; altKey: boolean }): PenPoint[] | null => {
+  const pull = (d: Extract<Drag, { kind: 'box' }>, { shiftKey, altKey }: Keys): PenPoint[] | null => {
     const box = pullBox(d.from, d.to, photo, shiftKey, altKey)
     if (Math.max(box.width, box.height) * scale < 5 || Math.min(box.width, box.height) < 2) return null
     return form === 'circle' ? circle(box) : rectangle(box)
@@ -173,7 +179,7 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       return set({ draft: [...draft, corner(at)], picked: null })
     }
     const { points } = shapes.find((s) => s.id === hit.shapeId)!
-    drag.current = { kind: 'edit', hit, from: p, before: points, frame, moved: false }
+    drag.current = { kind: 'edit', hit, from: p, to: p, before: points, frame, moved: false }
     const index = hit.kind === 'point' || hit.kind === 'handle' ? hit.index : null
     set({ picked: { shapeId: hit.shapeId, index } })
   }
@@ -193,11 +199,9 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
       const point: PenPoint = { ...d.at, in: { x: -out.x, y: -out.y }, out, smooth: true }
       return set({ draft: [...draft.slice(0, -1), point] })
     }
+    d.to = p
     d.moved ||= screenDistance(p, d.from) >= 3
-    if (!d.moved) return
-    const turned =
-      d.hit.kind === 'turn' && d.frame ? { frame: d.frame, degrees: turnBetween(d.before, d.from, p) } : undefined
-    preview({ shapeId: d.hit.shapeId, points: edited(d, p, e.altKey), turned })
+    if (d.moved) edit(d, e)
   }
 
   const onPointerUp = (e: React.PointerEvent): void => {
@@ -234,7 +238,10 @@ export function ShapeEditor({ mask, photo, scale }: Props): React.JSX.Element {
   useEffect(() => {
     // Shift and Option count from the moment they are pressed, not from the next move.
     const onModifier = (e: KeyboardEvent): void => {
-      if (drag.current?.kind === 'box' && (e.key === 'Shift' || e.key === 'Alt')) setPulled(pull(drag.current, e))
+      const d = drag.current
+      if (e.key !== 'Shift' && e.key !== 'Alt') return
+      if (d?.kind === 'box') setPulled(pull(d, e))
+      else if (d?.kind === 'edit' && d.hit.kind === 'corner' && d.moved) edit(d, e)
     }
     const onKey = (e: KeyboardEvent): void => {
       onModifier(e)

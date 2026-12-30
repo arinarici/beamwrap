@@ -39,7 +39,7 @@ Shapes stay editable:
 - Drag a point to move it, drag a line to bend it, click a line to add a point, double-click a point to switch
   between corner and curve.
 - Click inside a shape for the whole of it: drag it to move it, a corner of its frame to resize it, the round
-  handle to turn it.
+  handle to turn it. Hold Shift at a corner to change width and height separately.
 - *Done* or Esc hides the points again; double-click a shape to bring them back.
 
 ### Which mask is in front
@@ -283,6 +283,7 @@ same on another Mac; *Keep in My effects* adds them to the list there.
 | Pinch, or Cmd + scroll | Zoom the photo, or the projector's picture in *Align* |
 | Enter / Esc | Finish / cancel a shape |
 | Shift, Option while drawing a rectangle or circle | Even sides, from the middle |
+| Shift while resizing a shape | Change its width and height separately |
 | Option while resizing a shape | Resize it from the middle |
 | Esc | Put the tool away: points hide, and clicks only pick a mask |
 | Delete | Remove the selected point, or the whole shape |

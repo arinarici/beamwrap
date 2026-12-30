@@ -48,7 +48,7 @@ const en = {
     circle: 'Hold and drag across the object. With Shift it becomes perfectly round.'
   },
   shapeHint: (form: string): string =>
-    `Drag it to move it, a corner to resize it, the round handle to turn it. ${form === 'pen' ? 'Click' : 'Drag'} outside to draw another.`,
+    `Drag it to move it, a corner to resize it, with Shift to stretch it, the round handle to turn it. ${form === 'pen' ? 'Click' : 'Drag'} outside to draw another.`,
   pointHint: 'Drag points or lines to change the shape, click a line to add a point. Click inside to resize or turn it.',
   mask: {
     list: 'Masks',

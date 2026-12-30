@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Pt } from '../src/shared/geometry'
 import {
   bendEdge, boundsOf, circle, corner, encloses, fillShapes, flatten, frameAround, hitTest, insertPoint, moveHandle, pullBox, rectangle,
-  resizeAll, setCurved, turnAll, turnBetween
+  resizeAll, setCurved, stretchAll, turnAll, turnBetween
 } from '../src/shared/shape'
 import type { PenPoint } from '../src/shared/shape'
 
@@ -48,6 +48,30 @@ describe('shapes', () => {
       near(resizeAll(shape, 2, { x: -500, y: -500 }, 8), 20, 40, 8)
     }
     expect(Math.abs(area(resizeAll(circle({ x: 60, y: 60, width: 40, height: 40 }), 2, { x: 40, y: 40 }, 1)) / (Math.PI * 1600) - 1)).toBeLessThan(0.01)
+  })
+  it('stretches a whole shape, width and height apart', () => {
+    const box = { x: 20, y: 40, width: 80, height: 40 }
+    for (const shape of [rectangle(box), circle(box)]) {
+      const near = (points: PenPoint[], ...want: number[]): void => {
+        const b = boundsOf(points)
+        for (const [i, got] of [b.x, b.y, b.width, b.height].entries()) expect(Math.abs(got - want[i])).toBeLessThan(0.05)
+      }
+      // Bottom right, only sideways, then only down; then top left; then from the middle.
+      near(stretchAll(shape, 2, { x: 40, y: 0 }, 1), 20, 40, 120, 40)
+      near(stretchAll(shape, 2, { x: 0, y: 30 }, 1), 20, 40, 80, 70)
+      near(stretchAll(shape, 0, { x: 10, y: -20 }, 1), 30, 20, 70, 60)
+      near(stretchAll(shape, 1, { x: 10, y: -5 }, 1, true), 10, 35, 100, 50)
+      // Pulled past the opposite corner it stays small instead of turning inside out.
+      near(stretchAll(shape, 2, { x: -500, y: 10 }, 8), 20, 40, 8, 50)
+    }
+    // A leaning rectangle gets longer along its own side and stays a rectangle.
+    const leaning = turnAll(rectangle(box), 30)
+    const along = { x: 40 * Math.cos(Math.PI / 6), y: 40 * Math.sin(Math.PI / 6) }
+    const [a, b, c, d] = stretchAll(leaning, 2, along, 1)
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(120)
+    expect(Math.hypot(d.x - a.x, d.y - a.y)).toBeCloseTo(40)
+    expect((b.x - a.x) * (d.x - a.x) + (b.y - a.y) * (d.y - a.y)).toBeCloseTo(0)
+    expect([a.x, a.y, c.x - b.x]).toEqual([leaning[0].x, leaning[0].y, d.x - a.x].map((v) => expect.closeTo(v)))
   })
   it('turns a whole shape and settles where it is level', () => {
     const box = rectangle({ x: 20, y: 40, width: 80, height: 40 })

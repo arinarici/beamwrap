@@ -212,14 +212,50 @@ export function resizeAll(points: PenPoint[], i: number, by: Pt, smallest: numbe
   return around(points, fixed, (p) => times(p, k))
 }
 
-/** Turns a shape around the middle of its box. */
-export function turnAll(points: PenPoint[], degrees: number): PenPoint[] {
+const turned = (p: Pt, degrees: number): Pt => {
   const c = Math.cos((degrees * Math.PI) / 180)
   const s = Math.sin((degrees * Math.PI) / 180)
-  return around(points, middleOf(boundsOf(points)), (p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }))
+  return { x: p.x * c - p.y * s, y: p.x * s + p.y * c }
+}
+
+/** Turns a shape around the middle of its box. */
+export function turnAll(points: PenPoint[], degrees: number): PenPoint[] {
+  return around(points, middleOf(boundsOf(points)), (p) => turned(p, degrees))
 }
 
 const angle = (from: Pt, to: Pt): number => (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
+
+/** What is left of an angle without its quarter turns: -45 to 45. */
+const offLevel = (degrees: number): number => degrees - Math.round(degrees / 90) * 90
+
+/** How far a rectangle leans, in degrees. Any other shape counts as upright. */
+function leanOf(points: PenPoint[]): number {
+  const sides = points.map((_, i) => edge(points, i))
+  if (sides.length !== 4 || !sides.every((e) => e.straight)) return 0
+  const longest = sides.reduce((a, b) => (distance(b.a, b.b) > distance(a.a, a.b) ? b : a))
+  const lean = offLevel(angle(longest.a, longest.b))
+  // Corners that were moved by hand are never quite square.
+  return sides.every((e) => Math.abs(offLevel(angle(e.a, e.b) - lean)) < 3) ? lean : 0
+}
+
+/**
+ * Like `resizeAll`, but width and height change apart. A rectangle that leans is
+ * stretched along its own sides, so that its corners stay square.
+ */
+export function stretchAll(points: PenPoint[], i: number, by: Pt, smallest: number, centred = false): PenPoint[] {
+  const lean = leanOf(points)
+  const middle = middleOf(boundsOf(points))
+  const level = around(points, middle, (p) => turned(p, -lean))
+  const box = boundsOf(level)
+  const corners = rectangle(box)
+  const fixed = centred ? middleOf(box) : corners[(i + 2) % 4]
+  const reach = minus(corners[i], fixed)
+  const to = plus(reach, turned(by, -lean))
+  const k = (axis: 'x' | 'y', size: number): number =>
+    size > 0 ? Math.max(to[axis] / reach[axis], Math.min(smallest / size, 1)) : 1
+  const [kx, ky] = [k('x', box.width), k('y', box.height)]
+  return around(around(level, fixed, (p) => ({ x: p.x * kx, y: p.y * ky })), middle, (p) => turned(p, lean))
+}
 
 /**
  * How far a pointer that went from `from` to `to` turns a shape, in degrees.
