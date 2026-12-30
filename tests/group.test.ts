@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EFFECTS, isSurfaceEffect, isValidItem, mixAt } from '../src/shared/content'
+import { EFFECTS, NEW_MIX, isSurfaceEffect, isValidItem, mixAt } from '../src/shared/content'
 import type { Content, Item } from '../src/shared/content'
 import { blocksOf, inGroup, restack, shownItems, tidyGroups } from '../src/shared/group'
 import type { Group, Member } from '../src/shared/group'
@@ -17,17 +17,23 @@ describe('groups', () => {
   })
   it('can give every mask a different effect, with the same speed and size', () => {
     const masks = Array.from({ length: 35 }, (_, i) => mask(`m${i}`, 'g'))
-    const doc = { masks, groups: [group('g', item('mix', effect({ mix: 7 })))] }
+    const doc = { masks, groups: [group('g', item('mix', effect({ mix: NEW_MIX + 7 })))] }
     const shown = masks.map((m) => shownItems(m, doc)[0].content as Extract<Content, { kind: 'effect' }>)
     expect(shown.every((c) => c.speed === 70 && c.size === 20 && c.mix === undefined)).toBe(true)
     // Neighbours never match, and none comes up much more often than another.
     expect(shown.every((c, i) => !i || (c.effect !== shown[i - 1].effect && c.color !== shown[i - 1].color))).toBe(true)
     const ordinary = EFFECTS.filter((e) => !isSurfaceEffect(e))
-    for (const e of ordinary) expect([2, 3, 4]).toContain(shown.filter((c) => c.effect === e).length)
+    for (const e of ordinary) expect([1, 2]).toContain(shown.filter((c) => c.effect === e).length)
     expect(shown).toEqual(masks.map((m) => shownItems(m, doc)[0].content))
-    const again = { masks, groups: [group('g', item('mix', effect({ mix: 8 })))] }
+    const again = { masks, groups: [group('g', item('mix', effect({ mix: NEW_MIX + 8 })))] }
     expect(shownItems(masks[0], again)).not.toEqual(shownItems(masks[0], doc))
     expect(new Set([1, 2, 3, 4, 5, 6].map((seed) => mixAt(seed, 0).effect)).size).toBeGreaterThan(2)
+  })
+  it('keep the effects they dealt before there were more of them', () => {
+    const old = new Set(Array.from({ length: 36 }, (_, i) => mixAt(7, i).effect))
+    expect([...old].sort()).toEqual([
+      'edge', 'fire', 'flow', 'grid', 'kaleidoscope', 'lightning', 'pulse', 'smoke', 'stars', 'sweep', 'water', 'waves'
+    ])
   })
   it('take masks in and let them go, and nothing changes what it shows by leaving', () => {
     const doc = {

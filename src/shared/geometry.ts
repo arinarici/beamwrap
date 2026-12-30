@@ -91,19 +91,40 @@ export function quadAspect([a, b, c, d]: Quad): number {
 /**
  * Cuts a quad into cells the way its own perspective does, in reading order.
  * `outset` stretches the outer cells past the quad, as a share of its size.
+ * As `bricks`, every other row is shifted by half a cell and has half a one
+ * at both ends.
  */
-export function cellQuads(q: Quad, columns: number, rows: number, outset = 0): Quad[] {
+export function cellQuads(q: Quad, columns: number, rows: number, outset = 0, bricks = false): Quad[] {
   const m = unitToQuad(q)
-  return Array.from({ length: columns * rows }, (_, i) => {
-    const span = (k: number, n: number): [number, number] => [
-      k ? k / n : -outset,
-      k === n - 1 ? 1 + outset : (k + 1) / n
-    ]
-    const [left, right] = span(i % columns, columns)
-    const [top, bottom] = span(Math.floor(i / columns), rows)
-    const cell = rectQuad(left, top, right - left, bottom - top)
-    return cell.map((p) => apply(m, p)) as Quad
+  const cuts = (n: number, shifted: boolean): number[] => [
+    -outset,
+    ...Array.from({ length: shifted ? n : n - 1 }, (_, k) => (k + (shifted ? 0.5 : 1)) / n),
+    1 + outset
+  ]
+  const across = cuts(rows, false)
+  return across.slice(1).flatMap((bottom, r) => {
+    const down = cuts(columns, bricks && r % 2 === 1)
+    return down.slice(1).map(
+      (right, c) => rectQuad(down[c], across[r], right - down[c], bottom - across[r]).map((p) => apply(m, p)) as Quad
+    )
   })
+}
+
+/** How wide and high a quad is, from the middle of one side to the middle of the other. */
+export function quadSize([a, b, c, d]: Quad): { width: number; height: number } {
+  return {
+    width: Math.hypot(b.x + c.x - a.x - d.x, b.y + c.y - a.y - d.y) / 2,
+    height: Math.hypot(d.x + c.x - a.x - b.x, d.y + c.y - a.y - b.y) / 2
+  }
+}
+
+/** The same quad with every side moved in by about `by`, which has to be less than half its size. */
+export function insetQuad(q: Quad, by: number): Quad {
+  const { width, height } = quadSize(q)
+  const x = by / width
+  const y = by / height
+  const m = unitToQuad(q)
+  return rectQuad(x, y, 1 - 2 * x, 1 - 2 * y).map((p) => apply(m, p)) as Quad
 }
 
 /**

@@ -3,16 +3,28 @@
 import { sourceOf } from './shader'
 import type { ParamValue, Shader } from './shader'
 
-export const EFFECTS = [
-  'waves', 'flow', 'smoke', 'fire', 'water', 'lightning',
-  'grid', 'stars', 'kaleidoscope', 'sweep', 'edge', 'pulse',
-  'contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow'
-] as const
-export type EffectId = (typeof EFFECTS)[number]
+/** The built-in effects, in the order and under the headings they have in the panel. */
+export const KINDS = {
+  light: ['waves', 'sweep', 'edge', 'pulse', 'lightning', 'lasers'],
+  nature: ['fire', 'embers', 'smoke', 'water', 'rain', 'ripples', 'bubbles', 'stars', 'aurora'],
+  patterns: ['flow', 'lava', 'grid', 'hexagons', 'glass', 'loops', 'dots', 'kaleidoscope', 'code'],
+  illusions: ['tunnel', 'blocks', 'cracks', 'spiral'],
+  party: ['snow', 'fireworks', 'confetti', 'candy', 'sequins'],
+  /** Made of the object's own shape. The others can bend to it, but do not need it. */
+  surface: ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
+} as const
+export type Kind = keyof typeof KINDS
+export type EffectId = (typeof KINDS)[Kind][number]
+export const EFFECTS: readonly EffectId[] = Object.values(KINDS).flat()
 
-/** Effects made of the object's own shape. The others can bend to it, but do not need it. */
-const SURFACE: EffectId[] = ['contours', 'scan', 'liquid', 'chrome', 'light', 'rainbow']
+const SURFACE: readonly EffectId[] = KINDS.surface
 export const isSurfaceEffect = (e: EffectId): boolean => SURFACE.includes(e)
+
+/** The effects there were up to 0.9. Mixes from then have a number below `NEW_MIX` and go on dealing only these, in this order. */
+const FIRST: readonly EffectId[] = [
+  'waves', 'flow', 'smoke', 'fire', 'water', 'lightning', 'grid', 'stars', 'kaleidoscope', 'sweep', 'edge', 'pulse'
+]
+export const NEW_MIX = 1e6
 
 /** Colors that are easy to tell apart, for masks and for mixed effects. */
 export const COLORS = ['#35c8ff', '#ff5fa2', '#ffd23f', '#5cf08a', '#b18cff', '#ff8a3d', '#4a7dff', '#ff5a4d', '#2fe0c8', '#d6ff5c']
@@ -157,7 +169,7 @@ function shuffled<T>(list: readonly T[], length: number, random: () => number): 
 /** The effect and color that a mix puts on the mask at `index` of its group. Effects made from a shape are for single objects. */
 export function mixAt(seed: number, index: number): Pick<Effect, 'effect' | 'color'> {
   const at = <T>(list: readonly T[], seed: number): T => shuffled(list, index + 1, chance(seed))[index]
-  return { effect: at(EFFECTS.filter((e) => !isSurfaceEffect(e)), seed), color: at(COLORS, seed + 1e6) }
+  return { effect: at(seed < NEW_MIX ? FIRST : EFFECTS.filter((e) => !isSurfaceEffect(e)), seed), color: at(COLORS, seed + 1e6) }
 }
 
 export const isPicture = (c: Content): c is Picture => c.kind === 'image' || c.kind === 'video'

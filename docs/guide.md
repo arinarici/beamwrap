@@ -75,7 +75,7 @@ life, in the control panel or directly on the projected image.
 
 ## 4. Content
 
-Choose what each mask shows: one of 18 moving effects, [one of your own](#your-own-effects), an image, a video,
+Choose what each mask shows: one of 39 moving effects, [one of your own](#your-own-effects), an image, a video,
 text or a plain color. You can also drop an image or video onto the window. Everything takes on the surface's
 perspective by itself. While you edit an item, it stays on screen.
 
@@ -127,6 +127,16 @@ and *Scroll* lets it run to the left, right, up or down.
 | ![A turned picture with its handles over a grid effect](screenshots/8-layers.png) | ![Four parts, one of them playing a video](screenshots/9-split.png) |
 
 ![Four items on the timeline](screenshots/7-timeline.png)
+
+### A grid
+
+*Split* > *Grid…* cuts a mask into many at once: windows on a wall, tiles, or the lights of an equalizer. Set *Columns*,
+*Rows* and the *Gap* between them, and choose whether every other row is shifted, like bricks. The preview shows the
+lines before anything is cut; they follow the perspective of the surface.
+
+*Make … masks* turns every cell into a mask, up to 200 of them, all in one group. Together they go on showing what the
+mask showed, as one picture. Then choose an effect for the group, *A different effect on each*, or an
+[equalizer](#react-to-music). *Merge back into …* above the picture makes one mask of them again.
 
 ### Follow the object's shape
 
@@ -222,6 +232,8 @@ It begins with *Up*, or with *One by one* when there is only one row or column. 
 
 Select a mask inside the group to give it a band of its own, or to choose *Not at all*. A mask that shows something of
 its own still reacts like its group. One that leaves the group goes on with *Together*.
+
+No bricks or books to follow? Cut any mask into a [grid](#a-grid), and select its group.
 
 Drew all your shapes in one mask? *Make masks and an equalizer* turns every shape into a mask, in a new group. Bricks
 and books are quicker with *Import SVG…*, see [Many objects at once](#many-objects-at-once).

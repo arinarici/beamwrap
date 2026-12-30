@@ -4,7 +4,7 @@ import type { Group } from '../../../shared/group'
 import { DIRECTIONS } from '../../../shared/react'
 import type { Direction, Part, Reaction } from '../../../shared/react'
 import type { Mask } from '../lib/project'
-import { chooseMasks, equalizerOf, goTo, hasSeveral, isGroup, setException, setReaction, splitShapes, useStore } from '../store'
+import { chooseMasks, equalizerOf, goTo, hasSeveral, isGroup, openGrid, setException, setReaction, splitShapes, useStore } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
 import { Choice } from './Choice'
@@ -69,10 +69,23 @@ function Several({ mask }: { mask: Mask }): React.JSX.Element {
         </button>
       </>
     )
-  if (count < 2) return <p className="muted">{t.react.needsSplit}</p>
+  const cut = (
+    <button className="wide" onClick={() => openGrid(mask.id)}>
+      <Icon name="cells" />
+      {t.grid.cut}
+    </button>
+  )
+  if (count < 2)
+    return (
+      <>
+        <p className="muted">{t.react.needsSplit}</p>
+        {cut}
+      </>
+    )
   return (
     <>
       <p className="muted">{t.react.needsGroup}</p>
+      {cut}
       <button
         className="wide"
         onClick={() => {

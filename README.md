@@ -33,12 +33,12 @@ grew.
   [draws it from your photo](docs/guide.md#many-objects-at-once).
 - **Align** by dragging four corners, on the Mac or right on the projected image. A bend grid is there for uneven
   surfaces, and objects in front of the wall get corners of their own.
-- **Show** 18 moving effects, images, videos, text in any font on your Mac, or plain colors.
+- **Show** 39 moving effects, images, videos, text in any font on your Mac, or plain colors.
 - **Set textures in motion.** A seamless image or video repeats across the surface and
   [runs in any direction](docs/guide.md#images-and-videos), in its own colors or in one you pick.
 - **Follow the shape.** The app reads depth from your photo, so patterns sink into hollows and rise over bumps.
-- **Combine.** Layers, a timeline with fades, masks split into parts, groups, and masks that let the ones behind them
-  shine through.
+- **Combine.** Layers, a timeline with fades, masks split into parts or cut into a [grid](docs/guide.md#a-grid),
+  groups, and masks that let the ones behind them shine through.
 - **React to music.** Masks light up with what your Mac plays or what the microphone hears: all together, or as an
   [equalizer](docs/guide.md#react-to-music) made of the bricks, books or boxes in front of you.
 - **Make your own effects** from the answer of an AI, or from Shadertoy, three.js, ISF and plain GLSL code.
@@ -121,9 +121,9 @@ npm run dev
   (`lib/gl.ts`), effects (`lib/effects.ts`), trying and keeping pasted ones (`lib/shaders.ts`), smart selection (`lib/segment.worker.ts`),
   depth (`lib/depth.worker.ts`), listening to music (`lib/sound.ts`), all interface text (`strings.ts`).
 
-To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` and add its name to `EFFECTS` in
-`src/shared/content.ts` and to `strings.ts`. It then appears in the app with its sliders. Effects can read
-`normal` and `depth`; list those that are made from them under `SURFACE` too.
+To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts`, put its name under a heading of `KINDS`
+in `src/shared/content.ts`, and add it to `strings.ts`. It then appears in the app with its sliders. Effects can read
+`normal` and `depth`; those that are made from them belong under `surface`.
 
 ## What was added when
 
@@ -138,7 +138,7 @@ To build in another effect, write its GLSL in `src/renderer/src/lib/effects.ts` 
 | 0.7 | Your own effects from pasted shader code; corners outside the projector's picture |
 | 0.8 | Every font on the Mac; rectangles, circles, and shapes resized as a whole; copies and stacking, with see-through dark parts; moving textures; masks saved as an SVG |
 | 0.9 | The name Beamwrap, an About window, and updates from inside the app |
-| Next | Masks that react to music, together or as an equalizer; many masks run much more smoothly |
+| Next | Masks that react to music, together or as an equalizer; 21 more effects; masks cut into a grid; many masks run much more smoothly |
 
 ## What is left
 

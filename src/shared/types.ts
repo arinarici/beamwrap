@@ -26,6 +26,8 @@ export interface Part {
   color: string
   /** The outline before the split, when it was a plain four-cornered shape. */
   outline: Shape | null
+  /** How far its edge was grown before the split, when the parts have a gap between them. */
+  grow?: number
   /** Set when a part was split again. */
   parent: Part | null
 }

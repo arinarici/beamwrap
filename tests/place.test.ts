@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellQuads, rectQuad } from '../src/shared/geometry'
+import { cellQuads, insetQuad, quadSize, rectQuad } from '../src/shared/geometry'
 import type { Pt, Quad } from '../src/shared/geometry'
 import {
   allowedStep, boxCorners, boxPoint, direction, inBox, movedPlace, pictureBox, placeOf, resizedPlace, sideBySide, textBox, textRoom, turnedBy, turnedRoom,
@@ -188,5 +188,12 @@ describe('mapping back', () => {
     near(cells[3][2], dst[2])
     near(cells[0][2], cells[3][0])
     near(cells[1][3], cells[0][2])
+  })
+  it('shifts every other row like bricks, with half ones at the ends', () => {
+    const cells = cellQuads(rectQuad(0, 0, 40, 20), 4, 2, 0, true)
+    expect(cells).toHaveLength(4 + 5)
+    expect(cells.map((c) => Math.round(quadSize(c).width))).toEqual([10, 10, 10, 10, 5, 10, 10, 10, 5])
+    near(insetQuad(cells[0], 2)[0], { x: 2, y: 2 })
+    near(insetQuad(cells[0], 2)[2], { x: 8, y: 8 })
   })
 })

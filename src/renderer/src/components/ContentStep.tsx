@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { COLORS, MAX_TILES, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
+import { COLORS, MAX_TILES, NEW_MIX, canTurn, isSurfaceEffect, reliefOf, rowsOf, runsOf, turnOf, usesRelief } from '../../../shared/content'
 import type { Content, Fit, Item, Scroll, Side } from '../../../shared/content'
 import { membersOf, shownGroup } from '../../../shared/group'
 import type { Group } from '../../../shared/group'
@@ -14,13 +14,14 @@ import { videoInfo } from '../lib/media'
 import { chooseImage, chooseVideo } from '../lib/pick'
 import {
   addItem, currentOwner, isGroup, joinContent, leaveContent, mergeParts, patchGroup, patchItem, patchMasks, pickGroup, pickMask, placeItem, playAll, putShader,
-  set, splitMask, toggleOutlines, turnItem, useStore
+  openGrid, set, splitMask, toggleOutlines, turnItem, useStore
 } from '../store'
 import type { Owner } from '../store'
 import { t } from '../strings'
 import { Choice } from './Choice'
 import { EffectTiles, newEffect } from './EffectTiles'
 import { FontFields } from './FontFields'
+import { GridPanel } from './GridPanel'
 import { Icon } from './Icon'
 import { MaskList } from './MaskList'
 import { Popover } from './Popover'
@@ -48,7 +49,7 @@ export function ContentStep(): React.JSX.Element {
               {t.content.outlines}
             </button>
           )}
-          {!isGroup(owner) && <SplitMenu mask={owner} />}
+          {isGroup(owner) ? <MergeButton group={owner} /> : <SplitMenu mask={owner} />}
           {several && (
             <button className="title-button play" aria-pressed={!itemId && mode === 'show'} onClick={playAll}>
               <Icon name="play" />
@@ -80,7 +81,8 @@ function SplitMenu({ mask }: { mask: Mask }): React.JSX.Element {
         split(t.content.splits.columns2, 'columns2', 2, 1),
         split(t.content.splits.rows2, 'rows2', 1, 2),
         split(t.content.splits.columns3, 'columns3', 3, 1),
-        split(t.content.splits.grid, 'split', 2, 2)
+        split(t.content.splits.grid, 'split', 2, 2),
+        { label: t.grid.open, icon: 'cells', onPick: () => openGrid(mask.id) }
       ]}
     >
       <Icon name="split" />
@@ -89,8 +91,21 @@ function SplitMenu({ mask }: { mask: Mask }): React.JSX.Element {
   )
 }
 
+/** Puts a group that was cut from one mask back together. */
+function MergeButton({ group }: { group: Group }): React.JSX.Element | null {
+  const [first, ...others] = membersOf(group.id, useStore((s) => s.doc.masks))
+  const { part } = first
+  if (!part || others.some((m) => m.part?.of !== part.of)) return null
+  return (
+    <button className="title-button" onClick={() => mergeParts(first.id)}>
+      <Icon name="merge" />
+      {t.content.mergeParts(part.name)}
+    </button>
+  )
+}
+
 function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
-  const { doc, itemId, adding } = useStore()
+  const { doc, itemId, adding, grid } = useStore()
   const item = owner.items.find((i) => i.id === itemId)
   const group = isGroup(owner) ? owner : null
   const mask = isGroup(owner) ? null : owner
@@ -99,6 +114,14 @@ function ContentPanel({ owner }: { owner: Owner }): React.JSX.Element {
   const isInFront = doc.masks.slice(0, doc.masks.indexOf(masks[0])).some((m) => m.visible)
   /** The group this mask could go back to showing. */
   const left = mask && mask.items.length > 0 ? doc.groups.find((g) => g.id === mask.group && g.items.length) : undefined
+  if (grid && grid.maskId === owner.id)
+    return (
+      <aside className="panel">
+        <div className="panel-scroll">
+          <GridPanel grid={grid} />
+        </div>
+      </aside>
+    )
   return (
     <aside className="panel">
       <div className="panel-scroll" key={item?.id ?? (adding === null ? owner.id : 'adding')}>
@@ -189,7 +212,7 @@ function GroupOptions({ group }: { group: Group }): React.JSX.Element {
   )
 }
 
-const newSeed = (): number => Math.floor(Math.random() * 1e6)
+const newSeed = (): number => NEW_MIX + Math.floor(Math.random() * 1e6)
 const newMix = (): Content => ({ ...newEffect('waves'), mix: newSeed() })
 
 function Gallery({ adding, group, copy }: {
@@ -297,7 +320,7 @@ function ContentEditor({ item, group, maskId }: { item: Item; group: Group | nul
         {c.mix === undefined ? (
           <ColorField value={c.color} onChange={(color) => edit('color', { color })} />
         ) : (
-          <button className="wide primary" onClick={() => edit(null, { mix: c.mix! + 1 })}>
+          <button className="wide primary" onClick={() => edit(null, { mix: c.mix! + (c.mix! < NEW_MIX ? NEW_MIX : 1) })}>
             <Icon name="shuffle" />
             {t.content.shuffle}
           </button>

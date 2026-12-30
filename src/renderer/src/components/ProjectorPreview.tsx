@@ -5,9 +5,10 @@ import { reachOf, surfaceLines, surfacePoints } from '../../../shared/surface'
 import type { DrawItem } from '../lib/gl'
 import { allItems, isAnimated, projectorItems } from '../lib/scene'
 import { levelsNow } from '../lib/sound'
-import { currentScene, currentSurface, distanceField, dragPoint, goTo, set, useStore } from '../store'
+import { currentOwner, currentScene, currentSurface, distanceField, dragPoint, goTo, set, useStore } from '../store'
 import { t } from '../strings'
 import { RANGE_COLOR } from './Bands'
+import { GridOverlay } from './GridPanel'
 import { PictureOverlay } from './PictureOverlay'
 import { PointsOverlay } from './PointsOverlay'
 import { SceneCanvas } from './SceneCanvas'
@@ -42,6 +43,7 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
     [doc.images]
   )
   const scene = currentScene(state)
+  const grid = step === 'content' && state.grid?.maskId === currentOwner(state)?.id ? state.grid : null
   // Only here, not on the projector: for a moment, which part of the music each mask of an equalizer follows. Those
   // that take more to light up are darker…
   const tones = scene.masks.flatMap((m): DrawItem[] => {
@@ -85,7 +87,8 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
                 items={(now) => [...projectorItems(scene, now, levelsNow()), ...tones, ...outlines, ...marks]}
                 animated={isAnimated(scene)}
               />
-              {mode === 'show' && step === 'content' && <PictureOverlay size={size} scene={scene} fields={fields} />}
+              {mode === 'show' && step === 'content' && !grid && <PictureOverlay size={size} scene={scene} fields={fields} />}
+              {grid && <GridOverlay size={size} scene={scene} grid={grid} />}
               {points && surface && (
                 <PointsOverlay
                   size={size}

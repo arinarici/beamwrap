@@ -4,15 +4,15 @@ import { COLORS, MAX_DURATION, MIN_DURATION, isPicture, moveItemTo, ownContent, 
 import type { Content, Item, Place } from '../../shared/content'
 import { inGroup, membersOf, ownCopy, restack, shownGroup, shownItems, tidyGroups } from '../../shared/group'
 import type { Group } from '../../shared/group'
-import { cellQuads } from '../../shared/geometry'
+import { cellQuads, quadAspect, quadSize } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { ADD, ERASE, KEEP, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { ADD, ERASE, KEEP, MAX_GROW, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
 import { CENTRED, allowedStep, placeOf, withPlace, withTurn } from '../../shared/place'
-import { STILL, directionOf, lampsOf } from '../../shared/react'
+import { STILL, directionOf, lampsOf, reactionAlone } from '../../shared/react'
 import type { Exception, Lamp, Reaction, SoundSettings, Spot } from '../../shared/react'
 import type { Relief } from '../../shared/relief'
 import { corner, encloses, fillShapes, setCurved } from '../../shared/shape'
@@ -41,6 +41,17 @@ export interface Sound {
   instead: boolean
   /** What there was to hear lately. It takes a while to be sure that it is nothing. */
   hears: 'waiting' | 'music' | 'nothing'
+}
+
+/** A grid that is being set up, to cut a mask into many. */
+export interface Grid {
+  maskId: string
+  columns: number
+  rows: number
+  /** Between the cells, as a share of their shorter side, in percent. */
+  gap: number
+  /** Whether every other row is shifted by half a cell. */
+  bricks: boolean
 }
 
 interface State {
@@ -76,6 +87,7 @@ interface State {
   itemId: string | null
   /** Choosing what to add: into a layer, after its other items, or on top of everything. */
   adding: number | 'top' | null
+  grid: Grid | null
   startedAt: number
   output: OutputStatus
   models: Record<ModelName, ModelStatus>
@@ -126,6 +138,7 @@ export const useStore = create<State>()(() => ({
   photoOpacity: 0.5,
   itemId: null,
   adding: null,
+  grid: null,
   startedAt: Date.now() / 1000,
   output: { open: false, displayId: null, size: { width: 1920, height: 1080 }, displays: [] },
   models: { segment: { state: 'missing' }, depth: { state: 'missing' } },
@@ -332,12 +345,13 @@ export function selectMask(id: string | null): void {
   set({
     activeMaskId: id,
     activeGroupId: null,
+    grid: null,
     openGroups: group && !openGroups.includes(group) ? [...openGroups, group] : openGroups
   })
 }
 
 export function selectGroup(id: string): void {
-  set({ activeMaskId: null, activeGroupId: id })
+  set({ activeMaskId: null, activeGroupId: id, grid: null })
 }
 
 export function toggleGroup(id: string): void {
@@ -611,9 +625,9 @@ export function mergeParts(id: string): void {
   const { masks } = get().doc
   const keep = masks.find((m) => m.id === id)
   if (!keep?.part) return
-  const { of, name, color, outline: drawn, parent } = keep.part
+  const { of, name, color, outline: drawn, parent, grow = keep.grow } = keep.part
   const others = masks.filter((m) => m !== keep && isPartOf(m, of))
-  const patch: Partial<Mask> = { name, color, part: parent }
+  const patch: Partial<Mask> = { name, color, part: parent, grow }
   const { width, height } = keep.layers
   if (drawn && [keep, ...others].every(isPlain)) {
     // Parts that were not reshaped go back to the outline they were cut from.
@@ -881,7 +895,7 @@ const now = (): number => Date.now() / 1000
 
 /** Moves between steps. The projector follows: guides while aligning, the show while adding content. */
 export function goTo(step: Step): void {
-  set({ step, selected: null, adding: null, itemId: null, choosing: null, pointed: [], notice: null })
+  set({ step, selected: null, adding: null, grid: null, itemId: null, choosing: null, pointed: [], notice: null })
   if (step === 'align') {
     const { doc, alignMaskId } = get()
     const first = firstMask(doc)
@@ -1032,28 +1046,29 @@ export function nudgeItem(dx: number, dy: number): boolean {
   return true
 }
 
-/**
- * Cuts a mask into parts that each show their own content. The cuts follow
- * the surface's perspective. The first part keeps what the mask showed.
- */
-export function splitMask(id: string, columns: number, rows: number): void {
-  const mask = get().doc.masks.find((m) => m.id === id)
-  const frame = mask && cornersOf([mask])
-  if (!mask || !frame) return
+/** The shape of a mask that is nothing but four plain corners. */
+function fourCorners(mask: Mask): Shape | null {
+  const [shape] = mask.shapes
+  const straight = mask.shapes.length === 1 && shape.points.length === 4 && shape.points.every((p) => !p.in && !p.out)
+  return straight && isPlain(mask) ? shape : null
+}
+
+/** How far the outer cells reach past a mask's corners, so that no part of a mask with another shape is left out. */
+const outsetOf = (mask: Mask): number => (fourCorners(mask) ? 0 : 0.25)
+
+/** Cuts a mask along cells. */
+function cut(mask: Mask, cells: Quad[], from: Partial<Part>, more: (i: number) => Partial<Mask>): Mask[] {
   const { width, height } = mask.layers
-  const [outlineShape] = mask.shapes
-  const straight =
-    mask.shapes.length === 1 && outlineShape.points.length === 4 && outlineShape.points.every((p) => !p.in && !p.out)
   // Four plain corners give parts that can still be edited as shapes. Anything else is cut pixel by pixel.
-  const plain = straight && isPlain(mask)
+  const plain = fourCorners(mask)
   const blank = emptyLayers(width, height)
-  const part: Part = {
-    of: crypto.randomUUID(), name: mask.name, color: mask.color, outline: plain ? outlineShape : null, parent: mask.part
-  }
+  const filled = plain ? null : blank.edits.map((_, i) => (isFilled(mask.layers, i) ? 1 : 0))
+  const part: Part = { of: crypto.randomUUID(), name: mask.name, color: mask.color, outline: plain, parent: mask.part, ...from }
   const used = get().doc.masks.map((m) => m.color)
-  const parts = cellQuads(frame, columns, rows, plain ? 0 : 0.25).map((quad, i): Mask => {
+  const parts = cells.map((quad, i): Mask => {
     const shape: Shape = { id: crypto.randomUUID(), points: quad.map(corner) }
     const cell = fillShapes([shape], width, height)
+    if (filled) for (let k = 0; k < cell.length; k++) cell[k] = cell[k] && filled[k] ? ADD : KEEP
     const color = i ? freeColor(used) : mask.color
     used.push(color)
     return {
@@ -1065,24 +1080,95 @@ export function splitMask(id: string, columns: number, rows: number): void {
       clicks: [],
       guess: 'auto',
       shapes: plain ? [shape] : [],
-      items: i ? [] : mask.items,
-      layers: plain
-        ? { ...blank, shapes: cell }
-        : { ...blank, edits: cell.map((v, k) => (v && isFilled(mask.layers, k) ? ADD : KEEP)) }
+      layers: plain ? { ...blank, shapes: cell } : { ...blank, edits: cell },
+      ...more(i)
     }
   })
   const usable = parts.filter((p) => cornersOf([p]))
   const [lead] = usable
   // Parts of a mask with its own alignment go on moving together, and so does whatever followed it.
   if (mask.own) for (const p of usable) if (p !== lead) Object.assign(p, { own: null, follows: lead.id })
+  return usable
+}
+
+/** Puts the parts of a mask in its place, the first one first in the list. */
+function replaceMask(id: string, parts: Mask[], group: Group[] = []): void {
+  const [lead] = parts
+  cancelSegment()
   change(null, (d) => ({
     ...d,
-    // The first part comes first in the list.
-    masks: d.masks.flatMap((m) => (m.id === id ? usable.toReversed() : [m.follows === id ? { ...m, follows: lead.id } : m]))
+    masks: d.masks.flatMap((m) => (m.id === id ? parts.toReversed() : [m.follows === id ? { ...m, follows: lead.id } : m])),
+    groups: [...d.groups, ...group]
   }))
   if (get().alignMaskId === id) set({ alignMaskId: lead.id, selected: null })
+}
+
+/**
+ * Cuts a mask into parts that each show their own content. The cuts follow
+ * the surface's perspective. The first part keeps what the mask showed.
+ */
+export function splitMask(id: string, columns: number, rows: number): void {
+  const mask = get().doc.masks.find((m) => m.id === id)
+  const frame = mask && cornersOf([mask])
+  if (!mask || !frame) return
+  const parts = cut(mask, cellQuads(frame, columns, rows, outsetOf(mask)), {}, (i) => ({ items: i ? [] : mask.items }))
+  replaceMask(id, parts)
   // On to the part that still needs content.
-  pickMask((usable.find((p) => !p.items.length) ?? usable[0]).id)
+  pickMask((parts.find((p) => !p.items.length) ?? parts[0]).id)
+}
+
+// ---- Grid ----
+
+/** An equalizer of this many masks still ran at full speed. */
+export const MAX_CELLS = 200
+export const MAX_LINES = 40
+export const MAX_GAP = 60
+
+/** Starts setting up a grid, with cells that are about square. */
+export function openGrid(id: string): void {
+  const mask = get().doc.masks.find((m) => m.id === id)
+  const frame = mask && cornersOf([mask])
+  if (!frame) return
+  const aspect = quadAspect(frame)
+  const along = Math.min(Math.max(Math.round(4 * Math.max(aspect, 1 / aspect)), 4), 12)
+  selectMask(id)
+  // Nothing is being edited meanwhile, or the Delete key would remove it.
+  set({ adding: null, itemId: null, grid: { maskId: id, columns: aspect < 1 ? 4 : along, rows: aspect < 1 ? along : 4, gap: 10, bricks: false } })
+}
+
+/** The cells of a grid, in the photo, and how far each one is shrunk for the gap. */
+export function cellsOf(mask: Mask, { columns, rows, gap, bricks }: Grid): { quad: Quad; by: number }[] {
+  const frame = cornersOf([mask])
+  if (!frame) return []
+  const quads = cellQuads(frame, columns, rows, outsetOf(mask), bricks)
+  return cellQuads(frame, columns, rows, 0, bricks).map((cell, i) => {
+    const { width, height } = quadSize(cell)
+    return { quad: quads[i], by: Math.min(Math.round((Math.min(width, height) * gap) / 20) / 10, MAX_GROW) }
+  })
+}
+
+/** Cuts a mask into the grid that was set up. Together the cells go on showing what the mask showed. */
+export function makeGrid(): void {
+  const { doc, grid } = get()
+  const mask = doc.masks.find((m) => m.id === grid?.maskId)
+  if (!grid || !mask) return
+  const cells = cellsOf(mask, grid)
+  if (cells.length < 2 || cells.length > MAX_CELLS) return
+  const before = doc.groups.find((g) => g.id === mask.group)
+  const group: Group = {
+    id: crypto.randomUUID(), name: t.grid.group(mask.name), items: ownCopy(mask, doc), whole: true,
+    reaction: before ? reactionAlone(mask, before.reaction) : mask.reaction
+  }
+  // The gap is only a shrunken edge, so it can be changed later, and goes when the parts are merged.
+  const parts = cut(
+    mask,
+    cells.map((c) => c.quad),
+    { grow: mask.grow },
+    (i) => ({ items: [], group: group.id, reaction: STILL, exception: null, grow: Math.min(mask.grow, 0 - cells[i].by) })
+  )
+  replaceMask(mask.id, parts, [group])
+  set({ picked: null })
+  pickGroup(group.id)
 }
 
 /** Whether every shape of a mask could be a mask of its own. */
@@ -1111,13 +1197,7 @@ export function splitShapes(id: string): void {
   })
   const [lead, ...others] = pieces
   if (mask.own) for (const p of others) Object.assign(p, { own: null, follows: lead.id })
-  cancelSegment()
-  change(null, (d) => ({
-    ...d,
-    masks: d.masks.flatMap((m) => (m.id === id ? pieces.toReversed() : [m.follows === id ? { ...m, follows: lead.id } : m])),
-    groups: [...d.groups, group]
-  }))
-  if (get().alignMaskId === id) set({ alignMaskId: lead.id, selected: null })
+  replaceMask(id, pieces, [group])
   set({ picked: null })
   pickGroup(group.id)
   showTones(group.id)

@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react'
-import { EFFECTS, isSurfaceEffect, ownContent } from '../../../shared/content'
-import type { Content, EffectId } from '../../../shared/content'
+import { Fragment, useEffect, useRef } from 'react'
+import { KINDS, ownContent } from '../../../shared/content'
+import type { Content, EffectId, Kind } from '../../../shared/content'
 import type { Shader } from '../../../shared/shader'
 import { EFFECT_COLOR } from '../lib/effects'
 import { SceneRenderer } from '../lib/gl'
@@ -69,9 +69,6 @@ export function EffectTiles({ current, onPick, onPickShader, replaces = null }: 
       <span>{name}</span>
     </button>
   )
-  const presets = (surface: boolean): React.JSX.Element => (
-    <div className="tiles">{EFFECTS.filter((e) => isSurfaceEffect(e) === surface).map((e) => tile(e, t.effects[e], () => onPick(e)))}</div>
-  )
   return (
     <div className="effects">
       <div className="tiles-canvas" ref={host} />
@@ -94,9 +91,12 @@ export function EffectTiles({ current, onPick, onPickShader, replaces = null }: 
         </button>
       </Fold>
       <Fold id="presets" title={t.shader.presets}>
-        {presets(false)}
-        <h2>{t.content.surfaceEffects}</h2>
-        {presets(true)}
+        {(Object.keys(KINDS) as Kind[]).map((kind) => (
+          <Fragment key={kind}>
+            <h2>{t.content.kinds[kind]}</h2>
+            <div className="tiles">{KINDS[kind].map((e) => tile(e, t.effects[e], () => onPick(e)))}</div>
+          </Fragment>
+        ))}
       </Fold>
     </div>
   )

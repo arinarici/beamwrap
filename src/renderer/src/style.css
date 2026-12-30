@@ -291,6 +291,8 @@ button.play[aria-pressed='true'] { background: var(--accent); color: var(--accen
 .popover button[aria-checked='true'] { color: var(--accent); }
 
 .picture-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; }
+.grid-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.grid-cells { fill: rgb(255 255 255 / 0.16); stroke: #fff; stroke-width: 1.5; }
 .picture-outline { fill: transparent; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; cursor: move; }
 .picture-corner { fill: #fff; stroke: #101114; stroke-width: 1.5; }
 .picture-corner.falling { cursor: nwse-resize; }
