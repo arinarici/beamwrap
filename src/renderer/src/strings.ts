@@ -382,7 +382,6 @@ Fix this, look for other mistakes of the same kind, and answer with the complete
     light: 'Moving light',
     rainbow: 'Rainbow',
     fireworks: 'Fireworks',
-    confetti: 'Confetti',
     aurora: 'Aurora',
     lava: 'Lava lamp',
     dots: 'Dots',

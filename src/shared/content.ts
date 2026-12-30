@@ -8,7 +8,7 @@ export const KINDS = {
   light: ['waves', 'sweep', 'edge', 'pulse', 'lasers'],
   nature: ['aurora'],
   patterns: ['flow', 'lava', 'grid', 'dots', 'kaleidoscope', 'spiral', 'tunnel', 'code'],
-  party: ['fireworks', 'confetti', 'sequins'],
+  party: ['fireworks', 'sequins'],
   /** They play themselves. */
   games: ['blocks', 'maze', 'invaders', 'snake', 'breaker'],
   /** Made of the object's own shape. The others can bend to it, but do not need it. */

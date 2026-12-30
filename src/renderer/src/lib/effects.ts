@@ -260,42 +260,6 @@ export const EFFECT_SOURCE: Record<EffectId, string> = {
   }
   return sum;`,
 
-  confetti: `
-  vec3 sum = vec3(0.0);
-  // Seven layers from far to near. Every column comes down at its own pace, and every piece tumbles in its own way.
-  for (int i = 0; i < 7; i++) {
-    float k = float(i), near = k / 6.0;
-    vec2 q = vec2(p.x + 0.03 * sin(t * 0.7 + k * 2.4) + k * 5.3, p.y) * mix(12.0, 4.6, near);
-    float column = floor(q.x), pace = hash(vec2(column, k + 1.0));
-    q.y += t * mix(1.5, 2.1, near) * (0.75 + 0.5 * pace) + pace * 40.0;
-    vec2 cell = vec2(column, floor(q.y));
-    float a = hash(cell + k * 17.0), b = hash(cell + 5.5 + k), c = hash(cell + 11.1 + k), swing = t * (1.4 + 1.6 * b) + a * 6.3;
-    // Fewer of the small ones, so that it stays dark between them.
-    if (fract(b * 7.3) < mix(0.5, 0.15, near)) continue;
-    vec2 d = fract(q) - 0.5 - vec2(0.15 * sin(swing), 0.2 * (b - 0.5));
-    float turn = a * 6.3 + 0.7 * sin(swing) + t * (b - 0.5) * 2.0, roll = t * (2.5 + 3.5 * c) + b * 6.3, face = cos(roll);
-    d = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d;
-    float shape, shine = face;
-    if (c > 0.8) {
-      // A curled strip of paper.
-      float wave = d.x * 21.0 + roll;
-      shine = cos(wave);
-      shape = max(abs(d.x) - 0.33, abs(d.y - 0.06 * sin(wave)) - 0.028 - 0.02 * abs(shine));
-    } else {
-      // Its near side is wider than its far side while it rolls over.
-      vec2 e = vec2(d.x * (1.0 - 1.1 * d.y * sin(roll)), d.y / (abs(face) + 0.07));
-      shape = c > 0.66 ? (length(e) - 0.2) * 0.6 : max(abs(e.x) - 0.25, (abs(e.y) - 0.16) * (abs(face) + 0.07));
-    }
-    float paper = 1.0 - smoothstep(-0.012, 0.012, shape);
-    if (paper <= 0.0) continue;
-    // Bright in front, darker at the back, and a flash when it catches the light.
-    vec3 tone = shiftHue(uColor, floor(a * 7.0) / 7.0) * (shine > 0.0 ? 0.6 + 0.6 * shine : 0.4 - 0.3 * shine);
-    float light = max(cos(roll - 0.5 + 2.0 * d.x), 0.0);
-    light *= light * light * light;
-    sum = mix(sum, (tone + 0.9 * light * light * light * light * light) * mix(0.5, 1.1, near), paper);
-  }
-  return sum;`,
-
   aurora: `
   vec3 sum = vec3(0.0);
   // Curtains one above the other, over and over, so that they fill the mask at any size.
@@ -439,7 +403,6 @@ export const EFFECT_COLOR: Record<EffectId, string> = {
   light: '#ffb45c',
   rainbow: '#ff3fa4',
   fireworks: '#ffb03a',
-  confetti: '#ff4f8b',
   aurora: '#2bffa0',
   lava: '#ff3d6e',
   dots: '#ff4f6d',

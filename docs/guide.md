@@ -75,7 +75,7 @@ life, in the control panel or directly on the projected image.
 
 ## 4. Content
 
-Choose what each mask shows: one of 28 moving effects, [one of your own](#your-own-effects), an image, a video,
+Choose what each mask shows: one of 27 moving effects, [one of your own](#your-own-effects), an image, a video,
 text or a plain color. You can also drop an image or video onto the window. Everything takes on the surface's
 perspective by itself. While you edit an item, it stays on screen.
 
@@ -88,7 +88,7 @@ never on the projector.
 
 Drag an image or video in the preview to move it, drag a corner or scroll to resize it, drag the round handle to
 turn it. It snaps to the middle and the edges of the mask, and to quarter turns. Text can be moved and turned the
-same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: confetti can blow
+same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: blocks can fall
 in from the side, waves can run upwards.
 
 ### Images and videos
