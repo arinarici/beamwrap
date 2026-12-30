@@ -1,6 +1,6 @@
 // Games have a place of their own in a mask: moved, resized, stretched and turned by hand, like a picture.
 import assert from 'node:assert/strict'
-import { Session, contentStage } from './helpers.mjs'
+import { OFFLINE, Session, contentStage, drawPhoto } from './helpers.mjs'
 
 await new Session().run(async (s) => {
   const { page, projector, items } = await contentStage(s)
@@ -83,4 +83,45 @@ await new Session().run(async (s) => {
   assert.equal(await page.locator('.picture-overlay [data-corner]').count(), 0, 'other effects have no corners')
   assert.deepEqual(s.problems, [])
   s.ok('another game takes over the place, and one click fills the mask again')
+})
+
+await new Session().run(async (s) => {
+  const page = await s.launch(OFFLINE)
+  await s.dialogs(s.write('Shelves.png', await drawPhoto(page)))
+  await page.getByRole('button', { name: 'Choose photo…' }).click()
+  await page.locator('.mask-surface').waitFor()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Shape').click()
+  await button('Rectangle').click()
+  await page.waitForTimeout(300)
+  await s.dragPhoto([200, 100], [500, 1000])
+  await button('Rectangle').click()
+  await page.waitForTimeout(300)
+  await s.dragPhoto([900, 100], [1200, 1000])
+  await page.getByRole('button', { name: 'Next: align it' }).click()
+  await page.getByRole('button', { name: 'Next: add content' }).click()
+  const projector = await s.openPreview()
+  await projector.locator('canvas').waitFor()
+  await page.locator('.tile', { hasText: 'Snake' }).click()
+
+  /** The upright lines that are as high as the mask, as shares of its width. A board has one on either side. */
+  const lines = () =>
+    projector.locator('canvas').evaluate((c) => {
+      const { width, height } = c
+      const ctx = new OffscreenCanvas(width, height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, width, height).data
+      const isLit = (x, y) => d[(y * width + x) * 4 + 1] > 50
+      const rows = Array.from({ length: height }, (_, y) => y).filter((y) => Array.from({ length: width }, (_, x) => x).some((x) => isLit(x, y)))
+      const full = Array.from({ length: width }, (_, x) => x).filter((x) => rows.filter((y) => isLit(x, y)).length > rows.length * 0.9)
+      const firsts = full.filter((x) => !full.includes(x - 1))
+      return firsts.map((x) => (x - firsts[0]) / (firsts.at(-1) - firsts[0]))
+    })
+  let seen = []
+  const want = [0, 0.3, 0.7, 1]
+  const isRight = () => seen.length === 4 && seen.every((v, i) => Math.abs(v - want[i]) < 0.03)
+  for (const end = Date.now() + 5000; Date.now() < end && !isRight(); seen = await lines()) await projector.waitForTimeout(100)
+  assert.ok(isRight(), `lines at ${seen} instead of ${want}`)
+  assert.deepEqual(s.problems, [])
+  s.ok('a mask of two shapes gets one game in each of them, up to its edges')
 })

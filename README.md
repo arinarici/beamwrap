@@ -138,7 +138,7 @@ in `src/shared/content.ts`, and add it to `strings.ts`. It then appears in the a
 | 0.7 | Your own effects from pasted shader code; corners outside the projector's picture |
 | 0.8 | Every font on the Mac; rectangles, circles, and shapes resized as a whole; copies and stacking, with see-through dark parts; moving textures; masks saved as an SVG |
 | 0.9 | The name Beamwrap, an About window, and updates from inside the app |
-| 0.10 | Masks that react to music, together or as an equalizer; 14 more effects, five of them small games that play themselves and that you place and resize by hand, while fire, water, lightning, smoke and stars are gone from the list; masks cut into a grid; shapes stretched with Shift; many masks run much more smoothly |
+| 0.10 | Masks that react to music, together or as an equalizer; 14 more effects, five of them small games that play themselves inside the outline you drew, while fire, water, lightning, smoke and stars are gone from the list; masks cut into a grid; shapes stretched with Shift; many masks run much more smoothly |
 
 ## What is left
 

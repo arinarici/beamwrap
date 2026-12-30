@@ -1,3 +1,5 @@
+import { areaInBox, boardsIn, maskedArea, wholeArea } from '../../../shared/board'
+import type { Area, Board } from '../../../shared/board'
 import { isGame, isPicture, isSurfaceEffect, reliefOf, runsOf, turnOf } from '../../../shared/content'
 import type { Content, EffectId, Picture as PictureContent, TextContent } from '../../../shared/content'
 import { adjugate, quadAspect, rectQuad, unitToQuad } from '../../../shared/geometry'
@@ -13,6 +15,7 @@ import type { Param, ParamValue, Shader, ShaderError } from '../../../shared/sha
 import type { Size, Surface } from '../../../shared/surface'
 import { warper } from '../../../shared/surface'
 import { EFFECT_SOURCE } from './effects'
+import { CELLS, GAME_SOURCE, GAME_TOOLS } from './games'
 import { VideoPool, drawText, layoutText } from './media'
 import type { TextLayout } from './media'
 
@@ -255,8 +258,6 @@ const WHOLLY: Mix = { reveal: 1, wipe: false, leaving: false }
 
 const UNIT = rectQuad(0, 0, 1, 1)
 
-/** Width over height of the narrowest place that a game is laid out for at full size. */
-const NARROWEST = 0.61
 const WHOLE: Surface = { src: UNIT, dst: UNIT, grid: 0, offsets: [], touched: true }
 
 function parseColor(hex: string): [number, number, number] {
@@ -296,6 +297,28 @@ interface Picture {
   aspect: number
 }
 
+/** A mask and how far its edge is grown. */
+interface Grown {
+  field: DistanceField
+  grow: number
+}
+
+interface Laid {
+  boards: Board[]
+  texture: WebGLTexture
+}
+
+/** Tells apart masks that change, without looking at all their pixels. */
+const numbers = new WeakMap<DistanceField, number>()
+let fieldCount = 0
+function numberOf(field: DistanceField): number {
+  if (!numbers.has(field)) numbers.set(field, ++fieldCount)
+  return numbers.get(field)!
+}
+
+/** Masks with the same item in the same frame show it together. */
+const togetherKey = ({ itemId, frame }: Pick<ContentDraw, 'itemId' | 'frame'>): string => [itemId, ...frame.flatMap((p) => [p.x, p.y])].join()
+
 interface Text {
   texture: WebGLTexture
   layout: TextLayout
@@ -316,6 +339,10 @@ export class SceneRenderer {
   private videos = new Map<string, Picture & { shown: number }>()
   /** Effect time adds up frame by frame, so moving the Speed slider never makes it jump. */
   private clocks = new Map<string, Clock>()
+  /** Where games are played, kept for as long as nothing about it changes. */
+  private areas = new Map<string, Area>()
+  private laid = new Map<string, Laid>()
+  private usedBoards = new Set<string>()
   private mesh: Surface | null = null
   /** Where two items are mixed before they go on top of what is already drawn. */
   private mixer: { frame: WebGLFramebuffer; texture: WebGLTexture; size: Size } | null = null
@@ -388,7 +415,7 @@ export class SceneRenderer {
       return locations.get(uniform)!
     }
     gl.useProgram(handle)
-    for (const [i, name] of ['uMask', 'uPicture', 'uShape', 'uNoise'].entries()) gl.uniform1i(at(name), i)
+    for (const [i, name] of ['uMask', 'uPicture', 'uShape', 'uNoise', 'uWalks'].entries()) gl.uniform1i(at(name), i)
     return { handle, at }
   }
 
@@ -402,7 +429,7 @@ export class SceneRenderer {
           : name === 'copy'
           ? COPY
           : contentShader(
-              wrapped(name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name]),
+              (name in GAME_SOURCE ? GAME_TOOLS : '') + wrapped(name === 'solid' ? SOLID : name === 'picture' ? PICTURE : name === 'strip' ? STRIP : EFFECT_SOURCE[name]),
               name !== 'picture' && name !== 'strip',
               name === 'picture' || (name in EFFECT_SOURCE && !isSurfaceEffect(name as EffectId))
             )
@@ -563,6 +590,14 @@ export class SceneRenderer {
     this.begin(size)
     const usedTexts = new Set<string>()
     const usedItems = new Set<string>()
+    const together = new Map<string, Grown[]>()
+    for (const draw of items.flatMap((i) => (i.kind === 'content' ? [i] : i.kind === 'blend' ? [i.from, i.to] : []))) {
+      const field = isGame(draw.content) && this.masks.get(draw.maskId)?.source
+      if (!field) continue
+      const key = togetherKey(draw)
+      if (!together.has(key)) together.set(key, [])
+      together.get(key)!.push({ field, grow: draw.grow })
+    }
     const show = (item: ContentDraw, mix: Mix): void => {
       const mask = this.masks.get(item.maskId)
       if (!mask) return
@@ -571,7 +606,8 @@ export class SceneRenderer {
       const [a, b, c, d] = item.frame
       const height = (Math.hypot(a.x - d.x, a.y - d.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 2
       usedItems.add(item.itemId)
-      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { ...mask, photo, height }, this.reliefs.get(item.maskId), now, usedTexts)
+      this.content(item, mix, adjugate(unitToQuad(frame)), quadAspect(item.frame), { ...mask, photo, height, frame: item.frame, together: isGame(item.content) ? together.get(togetherKey(item))! : [] },
+        this.reliefs.get(item.maskId), now, usedTexts)
     }
     for (const item of items) {
       if (item.kind === 'content') {
@@ -619,6 +655,39 @@ export class SceneRenderer {
         this.videos.delete(id)
       }
     for (const id of this.clocks.keys()) if (!usedItems.has(id)) this.clocks.delete(id)
+    this.forgetBoards()
+  }
+
+  /** The boards of a game in its place, and the walks through them. */
+  private boardsOf(content: Content & { kind: 'effect' }, box: Box, frame: Quad | null, masks: Grown[]): Laid {
+    const where = frame ? [...frame.flatMap((p) => [p.x, p.y]), ...masks.flatMap((m) => [numberOf(m.field), m.grow])].join() : `${box.aspect}`
+    const cells = CELLS[content.effect] ?? null
+    const key = [where, box.x, box.y, box.w, box.h, box.turn, cells, !!content.place].join()
+    this.usedBoards.add(where).add(key)
+    const known = this.laid.get(key)
+    if (known) return known
+    let area = this.areas.get(where)
+    if (!area) this.areas.set(where, (area = frame ? maskedArea(frame, masks) : wholeArea(box.aspect)))
+    const { boards, walks } = boardsIn(areaInBox(area, box), (box.w * box.aspect) / box.h, cells, !!content.place)
+    const { gl } = this
+    const texture = this.texture()
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST)
+    const data = new Float32Array(Math.max(Math.ceil(walks.length / 4 / 256), 1) * 256 * 4)
+    data.set(walks)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, data.length / 4 / 256, 0, gl.RGBA, gl.FLOAT, data)
+    const laid = { boards, texture }
+    this.laid.set(key, laid)
+    return laid
+  }
+
+  private forgetBoards(): void {
+    for (const [key, { texture }] of this.laid)
+      if (!this.usedBoards.has(key)) {
+        this.gl.deleteTexture(texture)
+        this.laid.delete(key)
+      }
+    for (const key of this.areas.keys()) if (!this.usedBoards.has(key)) this.areas.delete(key)
+    this.usedBoards.clear()
   }
 
   /** Small samples side by side, for choosing an effect. */
@@ -640,6 +709,7 @@ export class SceneRenderer {
       const draw = { itemId: id, content, local: 0, grow: 0, feather: 0, seeThrough: false, light: 1 }
       this.content(draw, WHOLLY, [1, 0, 0, 0, 1, 0, 0, 0, 1], width / height, null, this.sample, now, new Set())
     }
+    this.forgetBoards()
   }
 
   private begin(size: Size, background = '#000000'): void {
@@ -656,8 +726,8 @@ export class SceneRenderer {
   /** Fills the whole frame when there is no mask. `height` is the frame's height in photo pixels. */
   private content(
     item: Pick<ContentDraw, 'itemId' | 'content' | 'local' | 'grow' | 'feather' | 'seeThrough' | 'light'>,
-    mix: Mix, frame: Mat3, aspect: number, 
-    mask: { source: DistanceField; texture: WebGLTexture; photo: Size; height: number } | null,
+    mix: Mix, frame: Mat3, aspect: number,
+    mask: { source: DistanceField; texture: WebGLTexture; photo: Size; height: number; frame: Quad; together: Grown[] } | null,
     relief: { source: Relief; texture: WebGLTexture } | undefined, now: number, usedTexts: Set<string>
   ): void {
     const { gl } = this
@@ -733,13 +803,20 @@ export class SceneRenderer {
     // Text and pictures turn inside a box of their own.
     const spin = effect ? turnOf(effect) : 0
     gl.uniform2f(at('uSpin'), ...direction(spin))
-    // A game is laid out for the place it has. In a narrow one everything gets smaller, so that nothing is cut off.
     const box = isGame(content) ? gameBox(content, aspect) : null
     const [width, height] = box ? [box.w * aspect, box.h] : turnedRoom(spin, aspect)
     gl.uniform1i(at('uBoxed'), box ? 1 : 0)
     gl.uniform2f(at('uAt'), box?.x ?? 0.5, box?.y ?? 0.5)
     gl.uniform2f(at('uRoom'), width, height)
-    gl.uniform1f(at('uSize'), box ? Math.min(height, width / NARROWEST) : effect ? 2 ** ((effect.size - 50) / 25) : 1)
+    gl.uniform1f(at('uSize'), effect && !box ? 2 ** ((effect.size - 50) / 25) : 1)
+    if (box && isGame(content)) {
+      const { boards, texture } = this.boardsOf(content, box, mask?.frame ?? null, mask?.together ?? [])
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.uniform1i(at('uCount'), boards.length)
+      gl.uniform4fv(at('uPlaces'), boards.flatMap((b) => [b.x, b.y, b.w, b.h]))
+      gl.uniform4fv(at('uBoards'), boards.flatMap((b) => [b.columns, b.rows, b.start, b.length]))
+    }
     gl.uniform1f(at('uPhotoToFrame'), mask ? 1 / mask.height : 0)
     if (mask) this.maskBox(at, mask.photo, mask.source)
     gl.uniform1i(at('uWholeFrame'), mask ? 0 : 1)

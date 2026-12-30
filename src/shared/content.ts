@@ -158,7 +158,7 @@ export const usesRelief = (c: Content): boolean =>
   reliefOf(c) > 0 || (c.kind === 'effect' && isSurfaceEffect(c.effect)) || (isPicture(c) && !!c.shade)
 
 /** Always the same row of numbers from 0 to 1 for the same seed. */
-function chance(seed: number): () => number {
+export function chance(seed: number): () => number {
   let a = seed | 0
   return () => {
     a = (a + 0x6d2b79f5) | 0

@@ -1,8 +1,56 @@
+import { MAX_BOARDS } from '../../../shared/board'
 import type { KINDS } from '../../../shared/content'
+
+/** How many cells fit from side to side at the narrowest, for games that need a walk through every cell of their board. */
+export const CELLS: Partial<Record<string, number>> = { maze: 8, snake: 10 }
+
+/** What the games know about their boards: one for each part of the mask, or a single one where someone placed them. */
+export const GAME_TOOLS = `
+uniform highp sampler2D uWalks;
+uniform vec4 uPlaces[${MAX_BOARDS}], uBoards[${MAX_BOARDS}];
+uniform int uCount;
+vec4 walkAt(float i) {
+  int n = int(i + 0.5);
+  return texelFetch(uWalks, ivec2(n % 256, n / 256), 0);
+}
+// At which step the walk comes past a cell, or -1 where it does not.
+float stepAt(int id, vec2 cell) {
+  vec4 b = uBoards[id];
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= b.x || cell.y >= b.y) return -1.0;
+  return walkAt(b.z + cell.y * b.x + cell.x).x;
+}
+vec2 cellAt(int id, float n) { return walkAt(uBoards[id].z + mod(n, uBoards[id].w)).yz; }
+// The board with a cell at this spot, or -1. Says where in the board that is, counted in cells, and how large these are.
+int walkedBoard(vec2 uv, out vec2 f, out vec2 s) {
+  for (int i = 0; i < uCount; i++) {
+    vec2 at = (uv - uPlaces[i].xy) / uPlaces[i].zw;
+    if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) continue;
+    f = vec2(at.x, 1.0 - at.y) * uBoards[i].xy;
+    if (stepAt(i, min(floor(f), uBoards[i].xy - 1.0)) < 0.0) continue;
+    s = uPlaces[i].zw * uRoom / uBoards[i].xy;
+    s /= min(s.x, s.y);
+    return i;
+  }
+  return -1;
+}
+// The same for games that only need a rectangle: p counts from its middle, in its heights. In a narrow one everything
+// gets smaller, so that nothing is cut off.
+int plainBoard(vec2 uv, out vec2 p, out vec2 room) {
+  for (int i = 0; i < uCount; i++) {
+    vec2 at = (uv - uPlaces[i].xy) / uPlaces[i].zw;
+    if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) continue;
+    room = uPlaces[i].zw * uRoom;
+    room /= min(room.y, room.x / 0.61);
+    p = (at - 0.5) * vec2(1.0, -1.0) * room;
+    return i;
+  }
+  return -1;
+}
+`
 
 /**
  * Small games that play themselves, in the form `EFFECT_SOURCE` describes. A shader remembers nothing from one frame to
- * the next, so all moves are either worked out beforehand and kept in a table, or follow from the time.
+ * the next, so all moves are either worked out beforehand and kept in a table or a texture, or follow from the time.
  */
 export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   blocks: `
@@ -37,11 +85,14 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
     81944, 98306, 131096, 49166, 98307, 114696, 188422, 98307, 237574, 229377, 163866, 114691, 172036, 163841, 221196, 245765, 196618, 81924,
     98312, 57347, 212994, 180227, 81949, 188416, 90138);
   // Games of ten columns, side by side. A wide place has at least so many that there is room to fall.
-  vec2 room = uRoom / uSize;
+  vec2 room;
+  int id = plainBoard(uv, p, room);
+  if (id < 0) return vec3(0.0);
   float games = max(round(room.x * 1.2), max(ceil(room.x / room.y - 0.05), 1.0)), size = room.x / (games * 10.5);
   vec2 q = (p + 0.5 * room) / size;
   float game = floor(q.x / 10.5);
   q.x -= game * 10.5 + 0.25;
+  game += float(id) * 5.0;
   if (q.x < 0.0 || q.x > 10.0 || q.y < 0.0) return vec3(0.0);
   float clock = t * 1.25 + game * 17.0 + hash(vec2(game, 2.0)) * 6.0, u = fract(clock), bright = 1.0;
   int n = int(mod(floor(clock), 40.0)), lines = (KIND[n] >> 3) & 1023, found = -1;
@@ -104,41 +155,33 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   return sum * (1.0 - smoothstep(0.47, 0.5, front));`,
 
   maze: `
-  // One endless walk through a maze: at which step each cell comes, and which cell comes at each step.
-  const int STEP[64] = int[64](0, 1, 2, 3, 4, 5, 6, 7, 63, 30, 29, 28, 27, 26, 25, 8, 62, 31, 32, 33, 22, 23, 24, 9, 61, 40, 39, 34, 21, 16, 15,
-    10, 60, 41, 38, 35, 20, 17, 14, 11, 59, 42, 37, 36, 19, 18, 13, 12, 58, 43, 44, 45, 46, 47, 48, 49, 57, 56, 55, 54, 53, 52, 51, 50);
-  const int CELL[64] = int[64](0, 1, 2, 3, 4, 5, 6, 7, 15, 23, 31, 39, 47, 46, 38, 30, 29, 37, 45, 44, 36, 28, 20, 21, 22, 14, 13, 12, 11, 10, 9,
-    17, 18, 19, 27, 35, 43, 42, 34, 26, 25, 33, 41, 49, 50, 51, 52, 53, 54, 55, 63, 62, 61, 60, 59, 58, 57, 56, 48, 40, 32, 24, 16, 8);
-  vec2 room = uRoom / uSize, many = round(room / min(room.x, room.y)), tile = room / many;
-  vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 8.0;
-  // Every board is the same maze, some of them mirrored. The figures stay upright.
-  vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
-  f = 4.0 + (f - 4.0) * flip;
-  vec2 s = tile / min(tile.x, tile.y), cell = min(floor(f), 7.0), g = (f - cell - 0.5) * s;
-  int here = int(cell.y) * 8 + int(cell.x), step1 = STEP[here];
+  // One endless walk through a maze, which comes past every cell once.
+  vec2 f, s;
+  int id = walkedBoard(uv, f, s);
+  if (id < 0) return vec3(0.0);
+  float all1 = uBoards[id].w;
+  vec2 cell = min(floor(f), uBoards[id].xy - 1.0), g = (f - cell - 0.5) * s;
+  float step1 = stepAt(id, cell);
   // Walls stand wherever the walk does not go on, but for a few openings.
   float wall = length(abs(g) - 0.5 * s);
   for (int i = 0; i < 4; i++) {
     vec2 way = i == 0 ? vec2(1, 0) : i == 1 ? vec2(-1, 0) : i == 2 ? vec2(0, 1) : vec2(0, -1), next = cell + way;
-    bool inside = all(greaterThanEqual(next, vec2(0))) && all(lessThan(next, vec2(8)));
-    int gap = inside ? abs(STEP[int(next.y) * 8 + int(next.x)] - step1) : 9;
-    bool open = gap == 1 || gap == 63 || (inside && hash(floor(min(cell, next)) * 3.0 + abs(way) * 7.0) < 0.2);
+    float step2 = stepAt(id, next), gap = abs(step2 - step1);
+    bool open = step2 >= 0.0 && (gap == 1.0 || gap == all1 - 1.0 || hash(min(cell, next) * 3.0 + abs(way) * 7.0 + float(id)) < 0.2);
     if (!open) wall = min(wall, 0.5 * dot(s, abs(way)) - dot(g, way));
   }
   vec3 sum = mix(uColor, vec3(1.0), 0.25) * smoothstep(0.075, 0.045, abs(wall - 0.07)) + uColor * 0.10 * smoothstep(0.4, 0.0, wall);
   sum *= step(0.03, wall) * 0.9 + 0.1;
-  float head = mod(t * 4.4 + hash(id) * 64.0, 64.0);
-  // What was eaten comes back when the walk is half way round again.
-  float since = mod(head - float(step1), 64.0);
-  bool big = step1 % 16 == 5;
+  float head = mod(t * 4.4 + hash(vec2(float(id), 3.0)) * all1, all1);
+  // What was eaten comes back when two thirds of the walk are done again.
+  float since = mod(head - step1, all1);
+  bool big = mod(step1, 16.0) == 5.0;
   float grain = big ? 0.17 * (0.8 + 0.2 * sin(t * 6.0)) : 0.075;
-  sum += vec3(1.0, 0.86, 0.66) * smoothstep(grain, grain - 0.035, length(g)) * step(42.0, since);
+  sum += vec3(1.0, 0.86, 0.66) * smoothstep(grain, grain - 0.035, length(g)) * step(0.66 * all1, since);
   for (int i = 0; i < 4; i++) {
-    float k = float(i), along = mod(head - (i == 0 ? 0.0 : 3.6 + 2.6 * k + 0.7 * sin(t * 0.7 + k * 2.0)), 64.0);
-    int from = CELL[int(along)], to = CELL[(int(along) + 1) % 64];
-    vec2 a = vec2(from % 8, from / 8), b = vec2(to % 8, to / 8), way = b - a;
-    vec2 d = (f - 0.5 - mix(a, b, fract(along))) * s * flip;
-    way *= flip;
+    float k = float(i), along = mod(head - (i == 0 ? 0.0 : 3.6 + 2.6 * k + 0.7 * sin(t * 0.7 + k * 2.0)), all1);
+    vec2 a = cellAt(id, floor(along)), b = cellAt(id, floor(along) + 1.0), way = b - a;
+    vec2 d = (f - 0.5 - mix(a, b, fract(along))) * s;
     float r = length(d);
     if (r > 0.6) continue;
     if (i == 0) {
@@ -164,10 +207,12 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   // Three kinds of visitors, two pictures each. Only their left half, as they are the same on both sides.
   const uint LOOK[12] = uint[12](317701681u, 0u, 1156562482u, 0u, 632266732u, 0u, 2595201004u, 0u, 1692393282u, 0u, 317710148u, 0u);
   // Everything stands on a grid of coarse pixels.
-  vec2 room = uRoom / uSize * 92.0;
-  float parts = max(1.0, round(room.x / 150.0)), wide = room.x / parts;
-  float across = p.x * 92.0 + 0.5 * room.x, part = floor(across / wide);
-  vec2 q = vec2(across - part * wide, p.y * 92.0 + 0.5 * room.y), dot1 = floor(q) + 0.5;
+  vec2 room;
+  int id = plainBoard(uv, p, room);
+  if (id < 0) return vec3(0.0);
+  room *= 92.0;
+  vec2 q = p * 92.0 + 0.5 * room, dot1 = floor(q) + 0.5;
+  float wide = room.x, part = float(id);
   float columns = max(3.0, floor((wide - 22.0) / 11.0)), rows = clamp(floor(room.y * 0.5 / 11.0), 1.0, 14.0), all1 = columns * rows;
   float each = max(0.42, 20.0 / all1), length1 = all1 * each + 1.5, clock = t + part * 7.3, wave = floor(clock / length1), now = mod(clock, length1);
   vec3 sum = vec3(0.0);
@@ -228,46 +273,45 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
   return sum * mix(1.0, 0.55, smoothstep(0.38, 0.5, max(edge1.x, edge1.y)));`,
 
   snake: `
-  // A walk that comes past every cell once: at which step each cell comes, and which cell comes at each step.
-  const int STEP[100] = int[100](0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 99, 54, 53, 52, 51, 6, 9, 16, 15, 14, 98, 55, 56, 57, 50, 7, 8, 17, 18, 19, 97,
-    84, 83, 58, 49, 48, 47, 34, 33, 20, 96, 85, 82, 59, 60, 61, 46, 35, 32, 21, 95, 86, 81, 72, 71, 62, 45, 36, 31, 22, 94, 87, 80, 73, 70, 63,
-    44, 37, 30, 23, 93, 88, 79, 74, 69, 64, 43, 38, 29, 24, 92, 89, 78, 75, 68, 65, 42, 39, 28, 25, 91, 90, 77, 76, 67, 66, 41, 40, 27, 26);
-  const int CELL[100] = int[100](0, 1, 2, 3, 4, 5, 15, 25, 26, 16, 6, 7, 8, 9, 19, 18, 17, 27, 28, 29, 39, 49, 59, 69, 79, 89, 99, 98, 88, 78, 68,
-    58, 48, 38, 37, 47, 57, 67, 77, 87, 97, 96, 86, 76, 66, 56, 46, 36, 35, 34, 24, 14, 13, 12, 11, 21, 22, 23, 33, 43, 44, 45, 55, 65, 75, 85,
-    95, 94, 84, 74, 64, 54, 53, 63, 73, 83, 93, 92, 82, 72, 62, 52, 42, 32, 31, 41, 51, 61, 71, 81, 91, 90, 80, 70, 60, 50, 40, 30, 20, 10);
-  vec2 room = uRoom / uSize, many = round(room / min(room.x, room.y)), tile = room / many;
-  vec2 q = p / tile + 0.5 * many, id = floor(q), f = fract(q) * 10.0;
-  vec2 flip = vec2(hash(id + 3.0) < 0.5 ? -1.0 : 1.0, hash(id + 6.0) < 0.5 ? -1.0 : 1.0);
-  f = 5.0 + (f - 5.0) * flip;
-  vec2 s = tile / min(tile.x, tile.y), cell = min(floor(f), 9.0), g = (f - cell - 0.5) * s;
-  int here = int(cell.y) * 10 + int(cell.x), step1 = STEP[here];
-  // An apple about every eleven steps. After eighteen of them it blinks and starts over.
-  float clock = floor(t * 7.5 + hash(id) * 190.0), round1 = floor(clock / 204.0), now = mod(clock, 204.0);
-  float eaten = floor(now / 11.0), spot = eaten * 11.0 + floor(hash(vec2(eaten, round1)) * 9.0);
-  if (spot <= now) { eaten += 1.0; spot = eaten * 11.0 + floor(hash(vec2(eaten, round1)) * 9.0); }
-  float body = 4.0 + eaten * 2.5, start = floor(hash(vec2(round1, 5.0) + id) * 100.0);
-  int since = int(mod(now + start - float(step1), 100.0));
+  // It follows a walk that comes past every cell once, so it never bites itself.
+  vec2 f, s;
+  int id = walkedBoard(uv, f, s);
+  if (id < 0) return vec3(0.0);
+  float all1 = uBoards[id].w, seed = float(id);
+  vec2 cell = min(floor(f), uBoards[id].xy - 1.0), g = (f - cell - 0.5) * s;
+  float step1 = stepAt(id, cell);
+  // An apple about every eleven steps. After enough of them it blinks and starts over.
+  float apart = clamp(floor(all1 / 9.0), 3.0, 11.0), length1 = max(floor(all1 * 0.18), 2.0) * apart + 6.0;
+  float clock = floor(t * 7.5 + hash(vec2(seed, 2.0)) * length1), round1 = floor(clock / length1), now = mod(clock, length1);
+  float eaten = floor(now / apart), spot = eaten * apart + floor(hash(vec2(eaten, round1)) * (apart - 2.0));
+  if (spot <= now) { eaten += 1.0; spot = eaten * apart + floor(hash(vec2(eaten, round1)) * (apart - 2.0)); }
+  float body = min(4.0 + eaten * 2.5 * min(all1 / 100.0, 1.0), all1 - 1.0), start = floor(hash(vec2(round1, 5.0) + seed) * all1);
+  float since = mod(now + start - step1, all1);
   vec3 sum = uColor * (mod(cell.x + cell.y, 2.0) > 0.5 ? 0.05 : 0.02);
-  vec2 edge1 = abs(q - round(q)) * tile;
-  sum += uColor * 0.4 * smoothstep(0.012, 0.008, min(edge1.x, edge1.y));
-  bool over = now >= 192.0;
-  if (!over && int(mod(spot + start, 100.0)) == step1) {
-    vec2 a = g * flip;
+  // A line around the whole board, whatever its shape.
+  float line = 1.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 way = i == 0 ? vec2(1, 0) : i == 1 ? vec2(-1, 0) : i == 2 ? vec2(0, 1) : vec2(0, -1);
+    if (stepAt(id, cell + way) < 0.0) line = min(line, 0.5 * dot(s, abs(way)) - dot(g, way));
+  }
+  sum += uColor * 0.4 * (1.0 - smoothstep(0.08, 0.12, line));
+  bool over = now >= length1 - min(12.0, length1 * 0.15);
+  if (!over && mod(spot + start, all1) == step1) {
+    vec2 a = g;
     float r = length(a * vec2(1.0, 1.08) + vec2(0.0, 0.03)), leaf = length((a - vec2(0.1, 0.36)) * vec2(1.0, 1.9));
     sum = mix(sum, vec3(1.0, 0.16, 0.14) + 0.5 * smoothstep(0.16, 0.05, length(a - vec2(-0.12, 0.1))), smoothstep(0.35, 0.31,
     r + 0.02 * sin(t * 5.0)));
     sum = mix(sum, vec3(0.3, 0.9, 0.3), smoothstep(0.15, 0.12, leaf));
   }
-  if (float(since) < body && !(over && fract(now * 0.25) < 0.5)) {
-    int next = CELL[(step1 + 1) % 100], last = CELL[(step1 + 99) % 100];
-    vec2 to = (vec2(next % 10, next / 10) - cell) * s * 0.5, from = (vec2(last % 10, last / 10) - cell) * s * 0.5;
-    bool head = since == 0, tail = float(since) + 1.0 >= body;
-    float far = length(g), thick = mix(0.38, 0.25, float(since) / body);
+  if (since < body && !(over && fract(now * 0.25) < 0.5)) {
+    vec2 to = (cellAt(id, step1 + 1.0) - cell) * s * 0.5, from = (cellAt(id, step1 + all1 - 1.0) - cell) * s * 0.5;
+    bool head = since == 0.0, tail = since + 1.0 >= body;
+    float far = length(g), thick = mix(0.38, 0.25, since / body);
     if (!head) far = min(far, length(g - to * clamp(dot(g, to) / dot(to, to), 0.0, 1.0)));
     if (!tail) far = min(far, length(g - from * clamp(dot(g, from) / dot(from, from), 0.0, 1.0)));
     if (head) thick = 0.43;
-    float skin = smoothstep(thick, thick - 0.04, far), stripe = mod(float(step1), 2.0) > 0.5 ? 1.0 : 0.72;
-    vec3 tone = mix(uColor, shiftHue(uColor, 0.16), float(since) / body) * stripe;
+    float skin = smoothstep(thick, thick - 0.04, far), stripe = mod(step1, 2.0) > 0.5 ? 1.0 : 0.72;
+    vec3 tone = mix(uColor, shiftHue(uColor, 0.16), since / body) * stripe;
     tone = mix(tone, vec3(1.0), 0.35 * smoothstep(0.14, 0.02, far));
     if (head) {
       vec2 way = normalize(to), side = vec2(-way.y, way.x), e = vec2(dot(g, way) - 0.1, abs(dot(g, side)) - 0.17);
@@ -280,10 +324,11 @@ export const GAME_SOURCE: Record<(typeof KINDS)['games'][number], string> = {
 
   breaker: `
   // The ball meets one brick after the other, and the paddle is always there in time.
-  vec2 room = uRoom / uSize;
-  float parts = max(1.0, round(room.x / 1.4)), wide = room.x / parts;
-  float across = p.x + 0.5 * room.x, part = floor(across / wide);
-  vec2 q = vec2(across - part * wide, p.y + 0.5 * room.y);
+  vec2 room;
+  int id = plainBoard(uv, p, room);
+  if (id < 0) return vec3(0.0);
+  float wide = room.x, part = float(id);
+  vec2 q = p + 0.5 * room;
   float columns = max(4.0, round(wide / 0.15)), rows = clamp(floor(room.y * 0.4 / 0.066), 2.0, 12.0), all1 = columns * rows;
   vec2 brick = vec2(wide / columns, 0.066);
   float top = room.y - 0.07, low = top - rows * brick.y, each = max(0.52, 24.0 / all1);

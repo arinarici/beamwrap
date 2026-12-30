@@ -91,8 +91,9 @@ turn it. It snaps to the middle and the edges of the mask, and to quarter turns.
 same way. The arrow keys move in small steps, and so does *Turn* in the panel, for effects as well: blocks can fall
 in from the side, waves can run upwards.
 
-The small games are placed like pictures too, so that one fits the shelf or the box you want it on. Hold Shift while
-dragging a corner to change width and height separately. *Fill the mask* lays it over the whole mask again.
+The small games play inside the outline you drew: the snake goes up the neck of a guitar, and two shelves in one mask
+get a game each. They can be placed by hand like pictures too. Hold Shift while dragging a corner to change width and
+height separately. *Fill the mask* lets the game use the whole mask again.
 
 ### Images and videos
 
