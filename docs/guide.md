@@ -92,7 +92,7 @@ same way. The arrow keys move in small steps, and so does *Turn* in the panel, f
 in from the side, waves can run upwards.
 
 The small games are placed like pictures too, so that one fits the shelf or the box you want it on. Hold Shift while
-dragging a corner to change width and height separately. *Fill the mask* undoes all of it.
+dragging a corner to change width and height separately. *Fill the mask* lays it over the whole mask again.
 
 ### Images and videos
 

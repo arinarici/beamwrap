@@ -10,7 +10,6 @@ await new Session().run(async (s) => {
   /** The part of the projector that is lit: left, top, width and height in shares of the mask. */
   let mask = null
   const lit = async () => {
-    await projector.waitForTimeout(250)
     const [x, y, w, h] = await projector.locator('canvas').evaluate((c) => {
       const ctx = new OffscreenCanvas(c.width, c.height).getContext('2d')
       ctx.drawImage(c, 0, 0)
@@ -27,14 +26,17 @@ await new Session().run(async (s) => {
     mask ??= [x, y, w, h]
     return [(x - mask[0]) / mask[2], (y - mask[1]) / mask[3], w / mask[2], h / mask[3]]
   }
-  const is = async (want, what) => {
-    const got = await lit()
-    assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 0.02), `${what}: ${got.map((v) => v.toFixed(3))} instead of ${want}`)
+  /** The projector may need a moment when the computer is busy. */
+  const is = async (want, what, isRight = (got) => got.every((v, i) => Math.abs(v - want[i]) < 0.02)) => {
+    let got = await lit()
+    for (const end = Date.now() + 5000; Date.now() < end && !isRight(got); got = await lit()) await projector.waitForTimeout(50)
+    assert.ok(isRight(got), `${what}: ${got.map((v) => v.toFixed(3))} instead of ${want}`)
   }
   const at = async (corner) => {
     const b = await page.locator(`.picture-overlay [data-corner="${corner}"]`).boundingBox()
     return [b.x + b.width / 2, b.y + b.height / 2]
   }
+  await projector.waitForTimeout(800)
   await is([0, 0, 1, 1], 'at first it fills the mask')
   const [left, top] = await at(0)
   const [right, bottom] = await at(2)
@@ -65,8 +67,7 @@ await new Session().run(async (s) => {
   for (const name of ['Snake', 'Brick breaker', 'Maze chase']) {
     await page.locator('.tile', { hasText: name }).click()
     await projector.waitForTimeout(400)
-    const [x, y, w, h] = await lit()
-    assert.ok(Math.abs(x - 0.4) < 0.02 && Math.abs(w - 0.2) < 0.025 && y > 0.33 && y + h < 1.02, `${name}: ${[x, y, w, h].map((v) => v.toFixed(3))}`)
+    await is([0.4, 0.35, 0.2, 0.65], name, ([x, y, w, h]) => Math.abs(x - 0.4) < 0.02 && Math.abs(w - 0.2) < 0.025 && y > 0.33 && y + h < 1.02)
   }
   await page.getByRole('slider', { name: 'Turn' }).fill('90')
   await page.waitForTimeout(150)
