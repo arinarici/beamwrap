@@ -26,7 +26,9 @@ export function AlignStep(): React.JSX.Element {
           <h2>{t.align.projector}</h2>
           <p className="hint">{state.mode === 'align' ? t.align.projectorHint : ''}</p>
         </div>
-        <ProjectorPreview hint={t.align.nudge} />
+        <ProjectorPreview hint={t.align.nudge}>
+          <button onClick={resetAlignment}>{t.align.reset}</button>
+        </ProjectorPreview>
       </section>
       <AlignPanel />
     </main>
@@ -126,9 +128,6 @@ function AlignPanel(): React.JSX.Element {
             <p className="muted">{t.align.gridHint}</p>
           </div>
         </section>
-        <button className="wide quiet spaced" onClick={resetAlignment}>
-          {t.align.reset}
-        </button>
       </div>
       <button className="big primary" onClick={() => goTo('content')}>
         {t.align.next}

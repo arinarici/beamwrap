@@ -132,6 +132,8 @@ button.tool.active { background: var(--accent); color: var(--accent-text); }
 .click path { stroke: #fff; stroke-width: 2; stroke-linecap: round; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; background: rgb(27 29 35 / 0.92); border-radius: 10px; }
 .zoom button { background: none; padding: 0 12px; }
+.hint-row .hint { flex: 1; }
+.hint-row > button { flex: none; min-height: 36px; padding: 0 14px; }
 .hint-row .zoom { position: static; }
 .hint-row .zoom button { min-height: 36px; }
 .zoom .zoom-fit { min-width: 64px; font-variant-numeric: tabular-nums; }

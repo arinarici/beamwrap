@@ -1,7 +1,7 @@
 {
   "name": "beamwrap",
   "productName": "Beamwrap",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Offline, beginner-friendly projection mapping for macOS",
   "license": "MIT",
   "private": true,

@@ -67,6 +67,9 @@ life, in the control panel or directly on the projected image.
   corners of its own. Every mask can move with everything, with another mask, or on its own, and the masks that
   move together are outlined. A mask you draw on an object joins that object.
 
+*Start alignment over*, below the picture, puts the points back to where they began. It only touches what is picked under
+*What to align*, and undo brings your alignment back.
+
 | In the control panel | On the projector |
 | --- | --- |
 | ![Dragging corners in the control panel](screenshots/3-align.png) | ![Photo, outlines and points on the projector](screenshots/4-projector-align.png) |

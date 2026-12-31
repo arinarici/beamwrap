@@ -15,8 +15,11 @@ import { SceneCanvas } from './SceneCanvas'
 import { useFit } from './useFit'
 import { useZoom } from './useZoom'
 
-/** The projector's picture inside the control panel, and as much around it as the points need. */
-export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element {
+/**
+ * The projector's picture inside the control panel, and as much around it as the points need.
+ * What is put inside stands next to the zoom, as long as there are points to move.
+ */
+export function ProjectorPreview({ hint, children }: { hint?: string; children?: React.ReactNode }): React.JSX.Element {
   const state = useStore()
   const { doc, mode, output, selected, step } = state
   const photo = doc.photo!
@@ -111,6 +114,7 @@ export function ProjectorPreview({ hint }: { hint?: string }): React.JSX.Element
       {(hint || buttons) && (
         <div className="hint-row">
           <p className="hint">{hint}</p>
+          {points && children}
           {buttons}
         </div>
       )}

@@ -303,6 +303,21 @@ await new Session().run(async (s) => {
   assert.equal((await page.locator('.projector').boundingBox()).width, wide)
   s.ok('points beyond the projector picture stay in sight, and the view zooms')
 
+  // In sight without scrolling, next to the zoom.
+  const over = page.getByRole('button', { name: 'Start alignment over' })
+  const [button, zoom] = [await over.boundingBox(), await page.locator('.zoom').boundingBox()]
+  assert.ok(button.x + button.width < zoom.x && Math.abs(button.y - zoom.y) < 2 && button.y + button.height < (await page.evaluate(() => innerHeight)))
+  await over.click()
+  await page.waitForTimeout(100)
+  const fresh = (await s.save()).shared
+  assert.equal(fresh.touched, false)
+  assert.deepEqual(fresh.src, saved3.shared.src, 'the points left the corners of the mask')
+  assert.notDeepEqual(fresh.dst, saved3.shared.dst)
+  await s.menu('Undo')
+  await page.waitForTimeout(100)
+  assert.deepEqual((await s.save()).shared.dst, saved3.shared.dst)
+  s.ok('the alignment starts over, and undo brings it back')
+
   await page.getByRole('button', { name: '4×4' }).click()
   await page.locator('.projector [data-point=g12]').waitFor()
   await page.waitForTimeout(200)
