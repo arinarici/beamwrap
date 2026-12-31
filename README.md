@@ -14,8 +14,30 @@ And on real things: a chair that switches between the effects and the alignment,
 | --- | --- |
 | ![A bookshelf in the app, every book outlined](docs/screenshots/12-outlines.png) | ![Only the books are lit, each with an effect of its own](docs/screenshots/15-projector-groups.png) |
 
-[How it came about](#how-it-came-about) · [What it can do](#what-it-can-do) · [Install](#install) ·
-[Use it](#use-it) · [Full guide](docs/guide.md) · [Develop](#develop)
+[New in 0.10](#new-in-010) · [How it came about](#how-it-came-about) · [What it can do](#what-it-can-do) ·
+[Install](#install) · [Use it](#use-it) · [Full guide](docs/guide.md) · [Develop](#develop)
+
+## New in 0.10
+
+### Masks that follow the music
+
+Cut a wall into [a grid of bricks](docs/guide.md#a-grid), or take the books and boxes you have already masked, and they
+become [an equalizer](docs/guide.md#react-to-music). The app listens to what your Mac plays (macOS 14.2 or newer) or to
+the microphone.
+
+![One mask full of moving color on a brick wall. It is cut into a grid of bricks, and then the bricks light up from the bottom like an equalizer](docs/grid-and-music.webp)
+
+The wall is a drawing. The colors, the grid and the way the bricks light up come from the app.
+
+### Nine new effects
+
+![Nine moving effects with their names: Aurora, Fireworks, Sequins, Lasers, Tunnel, Lava lamp, Spiral, Dots and Falling code](docs/new-effects.webp)
+
+### Four small games that play themselves
+
+They stay inside the outline you drew. Here the maze goes up the neck of a guitar.
+
+![Four games playing by themselves: Falling blocks, Maze chase inside the outline of a guitar, Alien rows and Brick breaker](docs/new-games.webp)
 
 ## How it came about
 
