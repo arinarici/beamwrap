@@ -211,6 +211,33 @@ function blocksIn(rect: Rect, across: number, down: number, count: (r: Rect) => 
   return { rect, across, down, isFree, covered }
 }
 
+/** An empty rectangle of this share of a region is seen as a part that was forgotten. */
+const FORGOTTEN = 0.02
+/** How much of an empty piece is a rectangle at least. Along a round or slanted edge it is less: there blocks never fit. */
+const SQUARE = 0.67
+
+/** Whether blocks leave out a part of their region that finer ones could go into: `least` is how small those can get. */
+function leavesOut(region: Region, columns: number, { rect, across, down, isFree }: Blocks, least: number): boolean {
+  const [w, h] = [(rect.right - rect.left) / across, (rect.bottom - rect.top) / down]
+  const isEmpty = (n: number): boolean => {
+    if (!region.has(n)) return false
+    const x = n % columns
+    const [i, j] = [Math.floor((x + 0.5 - rect.left) / w), Math.floor(((n - x) / columns + 0.5 - rect.top) / h)]
+    return i < 0 || j < 0 || i >= across || j >= down || !isFree[j * across + i]
+  }
+  const { left, right, top, bottom } = rectangleIn({ ...region, has: isEmpty }, columns)
+  const size = (right - left) * (bottom - top)
+  if (size < region.count * FORGOTTEN || Math.min(right - left, bottom - top) < least) return false
+  // The whole empty piece that the rectangle is in.
+  const piece = [top * columns + left]
+  const seen = new Set(piece)
+  for (const n of piece) {
+    const x = n % columns
+    for (const m of [x > 0 ? n - 1 : -1, x < columns - 1 ? n + 1 : -1, n - columns, n + columns]) if (!seen.has(m) && isEmpty(m)) seen.add(m), piece.push(m)
+  }
+  return size >= piece.length * SQUARE
+}
+
 const INSETS = [0, 0.02, 0.04, 0.07, 0.1]
 /** Blocks along one side. More of them would be smaller than what an area can tell apart. */
 const MOST_BLOCKS = 100
@@ -301,6 +328,8 @@ function walkOver(island: number[], across: number, random: () => number): Pt[] 
 /** How much finer the cells may get to cover more of the mask, and how much more that has to be each time they are halved. */
 const FINER = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.4, 2.8, 3.2, 4]
 const GAIN = 0.08
+/** What it costs to leave out a whole part of a mask. That is worth cells of a third of the size. */
+const LOSS = 0.15
 
 /**
  * Lays out a game in the free part of an area that is `aspect` as wide as high. `cells` says how many go from side to
@@ -325,6 +354,8 @@ export function boardsIn(area: Area, aspect: number, cells: number | null, place
   const size = (r: Rect): [number, number] => [((r.right - r.left) / columns) * aspect, (r.bottom - r.top) / rows]
   const total = regions.reduce((sum, r) => sum + r.count, 0)
   const enough = placed ? 0.6 : 0.88
+  // The smallest block, in spots of the area.
+  const least = ((2 * Math.min(...size(regions[0]))) / (cells * FINER.at(-1)!)) * rows
   let best: Blocks[] = []
   let most = 0
   for (const finer of FINER) {
@@ -332,9 +363,11 @@ export function boardsIn(area: Area, aspect: number, cells: number | null, place
     const blocksFor = (r: Rect): [number, number] => size(r).map((v) => Math.min(Math.max(Math.round(v / block), 1), MOST_BLOCKS)) as [number, number]
     const laid = regions.map((r, k) => fitted(r, counters[k], blocksFor, !placed))
     const covered = laid.reduce((sum, b) => sum + b.covered, 0) / total
-    const worth = covered - GAIN * Math.log2(finer)
+    // A place chosen by hand may well stick out of the mask.
+    const forgets = !placed && laid.some((b, k) => b.covered > 0 && leavesOut(regions[k], columns, b, least))
+    const worth = covered - GAIN * Math.log2(finer) - (forgets ? LOSS : 0)
     if (covered && (!best.length || worth > most)) [best, most] = [laid, worth]
-    if (covered >= enough) break
+    if (covered >= enough && !forgets) break
   }
   // A mask that is thinner than any cell.
   if (!best.length) return boardsIn(wholeArea(aspect), aspect, cells, true)

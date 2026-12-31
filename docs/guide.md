@@ -52,8 +52,8 @@ original when you align it. Shrink its edge and give it another effect, and the 
 blend them, set *Dark parts* to *See-through* in *Content*: the masks behind then show wherever the one in front
 is dark, such as fireworks in front of an aurora.
 
-*Merge with…* makes two masks into one. *Group masks…* keeps them apart but handles them together; see
-[Groups](#groups).
+*Merge with…* makes two masks into one. Shapes that touch get a single outline, so an effect or a game fills them as
+one piece. *Group masks…* keeps masks apart but handles them together; see [Groups](#groups).
 
 ## 3. Align
 

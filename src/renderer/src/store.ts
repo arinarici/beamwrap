@@ -8,7 +8,7 @@ import { cellQuads, quadAspect, quadSize } from '../../shared/geometry'
 import type { Pt, Quad } from '../../shared/geometry'
 import { emptyHistory, record, redo, undo } from '../../shared/history'
 import type { History } from '../../shared/history'
-import { ADD, ERASE, KEEP, MAX_GROW, drawnOn, emptyLayers, isFilled, maskCorners, outline, removeSpecks, signedDistance } from '../../shared/mask'
+import { ADD, ERASE, KEEP, MAX_GROW, drawnOn, emptyLayers, isFilled, maskCorners, maskFrame, outline, removeSpecks, signedDistance } from '../../shared/mask'
 import type { MaskLayers } from '../../shared/mask'
 import type { ModelName } from '../../shared/models'
 import { CENTRED, allowedStep, placeOf, withPlace, withTurn } from '../../shared/place'
@@ -22,6 +22,7 @@ import { fittedSurface, followMask, movePhotoPoint, movePoint, rebuild, surfaceP
 import type { GridSize, PointId, Size, Surface } from '../../shared/surface'
 import type { SvgDrawing } from '../../shared/svg'
 import type { Click, DragPhase, GuessSize, Mode, ModelStatus, OutputStatus, Part, Scene, SoundSource } from '../../shared/types'
+import { unite } from '../../shared/unite'
 import type { Photo } from './lib/photo'
 import { EMPTY_DOC } from './lib/project'
 import type { Doc, Mask } from './lib/project'
@@ -178,24 +179,29 @@ function cached<T>(compute: (m: MaskLayers) => T): (m: MaskLayers) => T {
 
 const maskOutline = cached(outline)
 
-const ownCorners = cached((m) => maskCorners([maskOutline(m)]))
-
-/** Runs on every step of a drag, while the masks rarely change: remember recent answers. */
-const recentCorners: { outlines: Pt[][]; corners: Quad | null }[] = []
-
-function cornersOf(masks: Mask[]): Quad | null {
-  if (masks.length === 1) return ownCorners(masks[0].layers)
-  const outlines = masks.map((m) => maskOutline(m.layers))
-  const known = recentCorners.find(
-    // Their order says who is in front, not where the corners are.
-    (r) => r.outlines.length === outlines.length && outlines.every((o) => r.outlines.includes(o)) && r.outlines.every((o) => outlines.includes(o))
-  )
-  if (known) return known.corners
-  const corners = maskCorners(outlines)
-  recentCorners.unshift({ outlines, corners })
-  recentCorners.length = Math.min(recentCorners.length, 16)
-  return corners
+/** Runs on every step of a drag, while the masks rarely change: remembers recent answers. */
+function quadOf(compute: (outlines: Pt[][]) => Quad | null): (masks: Mask[]) => Quad | null {
+  const own = cached((m) => compute([maskOutline(m)]))
+  const recent: { outlines: Pt[][]; quad: Quad | null }[] = []
+  return (masks) => {
+    if (masks.length === 1) return own(masks[0].layers)
+    const outlines = masks.map((m) => maskOutline(m.layers))
+    const known = recent.find(
+      // Their order says who is in front, not where the corners are.
+      (r) => r.outlines.length === outlines.length && outlines.every((o) => r.outlines.includes(o)) && r.outlines.every((o) => outlines.includes(o))
+    )
+    if (known) return known.quad
+    const quad = compute(outlines)
+    recent.unshift({ outlines, quad })
+    recent.length = Math.min(recent.length, 16)
+    return quad
+  }
 }
+
+/** Where the points on the wall go. */
+const cornersOf = quadOf(maskCorners)
+/** Where content goes, and what is cut into parts. */
+const frameOf = quadOf(maskFrame)
 
 export const distanceField = cached(signedDistance)
 
@@ -583,15 +589,17 @@ export function joinContent(maskIds: string[]): void {
 const isPlain = (m: Mask): boolean => !m.layers.auto.includes(1) && m.layers.edits.every((v) => v === KEEP)
 
 /**
- * Makes `keep` cover the others as well. Drawn shapes stay editable; anything
- * else becomes brush work, which later clicks leave alone. It goes on showing
- * what it showed, or if that is nothing, what the others showed.
+ * Makes `keep` cover the others as well. Drawn shapes become one outline
+ * wherever they touch, which stays editable; anything else becomes brush work,
+ * which later clicks leave alone. It goes on showing what it showed, or if that
+ * is nothing, what the others showed.
  */
 function join(keep: Mask, others: Mask[], patch: Partial<Mask>): void {
   const all = [keep, ...others]
   const { width, height } = keep.layers
   const blank = emptyLayers(width, height)
-  const shapes = all.every(isPlain) ? all.flatMap((m) => m.shapes) : []
+  const drawn = all.every(isPlain) ? unite(all.flatMap((m) => m.shapes.map((s) => s.points)), width, height) : []
+  const shapes = drawn.map((points): Shape => ({ id: crypto.randomUUID(), points }))
   const layers = shapes.length
     ? { ...blank, shapes: fillShapes(shapes, width, height) }
     : { ...blank, edits: blank.edits.map((_, i) => (all.some((m) => isFilled(m.layers, i)) ? ADD : KEEP)) }
@@ -1115,7 +1123,7 @@ function replaceMask(id: string, parts: Mask[], group: Group[] = []): void {
  */
 export function splitMask(id: string, columns: number, rows: number): void {
   const mask = get().doc.masks.find((m) => m.id === id)
-  const frame = mask && cornersOf([mask])
+  const frame = mask && frameOf([mask])
   if (!mask || !frame) return
   const parts = cut(mask, cellQuads(frame, columns, rows, outsetOf(mask)), {}, (i) => ({ items: i ? [] : mask.items }))
   replaceMask(id, parts)
@@ -1133,7 +1141,7 @@ export const MAX_GAP = 60
 /** Starts setting up a grid, with cells that are about square. */
 export function openGrid(id: string): void {
   const mask = get().doc.masks.find((m) => m.id === id)
-  const frame = mask && cornersOf([mask])
+  const frame = mask && frameOf([mask])
   if (!frame) return
   const aspect = quadAspect(frame)
   const along = Math.min(Math.max(Math.round(4 * Math.max(aspect, 1 / aspect)), 4), 12)
@@ -1144,7 +1152,7 @@ export function openGrid(id: string): void {
 
 /** The cells of a grid, in the photo, and how far each one is shrunk for the gap. */
 export function cellsOf(mask: Mask, { columns, rows, gap, bricks }: Grid): { quad: Quad; by: number }[] {
-  const frame = cornersOf([mask])
+  const frame = frameOf([mask])
   if (!frame) return []
   const quads = cellQuads(frame, columns, rows, outsetOf(mask), bricks)
   return cellQuads(frame, columns, rows, 0, bricks).map((cell, i) => {
@@ -1284,7 +1292,7 @@ export function currentScene(s: State): Scene {
     masks: s.doc.masks.map((m) => {
       const { layers: _layers, ...info } = m
       const across = shownGroup(m, s.doc.groups)?.whole ? membersOf(m.group!, s.doc.masks) : [m]
-      return { ...info, items: shownItems(m, s.doc), frame: cornersOf(across), lamp: lamps.get(m.id) ?? null }
+      return { ...info, items: shownItems(m, s.doc), frame: frameOf(across), lamp: lamps.get(m.id) ?? null }
     }),
     shared: s.doc.shared,
     mode: s.mode,

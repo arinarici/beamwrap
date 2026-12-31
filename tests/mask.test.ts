@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyHistory, record, redo, undo } from '../src/shared/history'
 import {
-  ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, emptyLayers, isFilled, maskCorners, outline, paintStroke, removeSpecks,
+  ADD, ERASE, MAX_FEATHER, MAX_GROW, distanceAt, emptyLayers, isFilled, maskCorners, maskFrame, outline, paintStroke, removeSpecks,
   shownBox,
   signedDistance
 } from '../src/shared/mask'
@@ -62,6 +62,34 @@ describe('mask corners', () => {
     const left = drawn(rectQuad(100, 100, 200, 300))
     const right = drawn(rectQuad(900, 100, 200, 300))
     expect(maskCorners([left, right])).toEqual(rectQuad(100, 100, 1000, 300))
+  })
+})
+
+describe('where content goes', () => {
+  const [W, H] = [1342, 1786]
+  const drawn = (...shapes: Pt[][]) => outline({ ...emptyLayers(W, H), shapes: fillShapes(shapes.map((points, i) => ({ id: String(i), points: points.map(corner) })), W, H) })
+  const wide = [{ x: 12, y: 154 }, { x: 1130, y: 160 }, { x: 1130, y: 1666 }, { x: 4, y: 1648 }]
+  const inside = (q: Pt[], p: Pt) => q.every((a, i) => (q[(i + 1) % 4].x - a.x) * (p.y - a.y) - (q[(i + 1) % 4].y - a.y) * (p.x - a.x) > -3)
+  it('is the corners of a mask that has four', () => {
+    expect(maskFrame([drawn(wide)])).toEqual(maskCorners([drawn(wide)]))
+  })
+  it('makes room for a part that sticks out, and keeps the perspective', () => {
+    const top = rectQuad(276, 54, 650, 538)
+    const both = drawn(wide, top)
+    // For the points on the wall, the corners of the shelf are what one looks for.
+    expect(maskCorners([both])!.some((p) => p.y < 100)).toBe(false)
+    const frame = maskFrame([both])!
+    for (const p of [...wide, ...top]) expect(inside(frame, p), JSON.stringify(p)).toBe(true)
+    // Only the top edge moved, along the sides.
+    expect(frame.slice(2)).toEqual(maskCorners([both])!.slice(2))
+    expect(frame[0].x).toBeGreaterThan(8)
+  })
+  it('does not move for a ragged edge', () => {
+    const ragged = [...wide.slice(0, 1), { x: 500, y: 140 }, { x: 520, y: 158 }, ...wide.slice(1)]
+    expect(maskFrame([drawn(ragged)])).toEqual(maskCorners([drawn(ragged)]))
+  })
+  it('is empty for an empty mask', () => {
+    expect(maskFrame([outline(emptyLayers(W, H))])).toBeNull()
   })
 })
 

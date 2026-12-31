@@ -71,7 +71,7 @@ export function encloses(points: PenPoint[]): boolean {
   return points.length >= 3 || (points.length === 2 && points.some((p) => p.in || p.out))
 }
 
-interface Edge {
+export interface Edge {
   a: PenPoint
   b: PenPoint
   c1: Pt
@@ -79,13 +79,15 @@ interface Edge {
   straight: boolean
 }
 
-function edge(points: PenPoint[], i: number): Edge {
+/** The line from point `i` to the next. */
+export function edge(points: PenPoint[], i: number): Edge {
   const a = points[i]
   const b = points[(i + 1) % points.length]
   return { a, b, c1: plus(a, a.out), c2: plus(b, b.in), straight: !a.out && !b.in }
 }
 
-function along({ a, b, c1, c2, straight }: Edge, t: number): Pt {
+/** Where one is after the share `t` of an edge. */
+export function along({ a, b, c1, c2, straight }: Edge, t: number): Pt {
   if (straight) return mix(a, b, t)
   const p = mix(a, c1, t)
   const q = mix(c1, c2, t)
@@ -370,7 +372,7 @@ export function hitTest(shapes: Shape[], picked: { shapeId: string; index: numbe
   return inside ? { kind: 'inside', shapeId: inside.id } : null
 }
 
-function nearest(e: Edge, p: Pt): { t: number; distance: number } {
+export function nearest(e: Edge, p: Pt): { t: number; distance: number } {
   const STEPS = 60
   const at = (t: number): number => distance(along(e, t), p)
   let t = 0

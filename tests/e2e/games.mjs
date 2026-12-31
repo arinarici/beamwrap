@@ -1,5 +1,7 @@
 // Games have a place of their own in a mask: moved, resized, stretched and turned by hand, like a picture.
 import assert from 'node:assert/strict'
+import { copyFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { OFFLINE, Session, contentStage, drawPhoto } from './helpers.mjs'
 
 await new Session().run(async (s) => {
@@ -124,4 +126,75 @@ await new Session().run(async (s) => {
   assert.ok(isRight(), `lines at ${seen} instead of ${want}`)
   assert.deepEqual(s.problems, [])
   s.ok('a mask of two shapes gets one game in each of them, up to its edges')
+})
+
+// What the user did: two rectangles that overlap, one of them sticking out at the top, merged into one mask.
+await new Session().run(async (s) => {
+  const page = await s.launch(OFFLINE)
+  await s.dialogs(s.write('Shelf.png', await drawPhoto(page)))
+  await page.getByRole('button', { name: 'Choose photo…' }).click()
+  await page.locator('.mask-surface').waitFor()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const draw = async (from, to) => {
+    await button('Rectangle').click()
+    await page.waitForTimeout(300)
+    await s.dragPhoto(from, to)
+    await page.waitForTimeout(150)
+  }
+  await button('Shape').click()
+  await draw([300, 200], [1100, 1100])
+  await page.getByRole('button', { name: 'New mask' }).click()
+  await button('Shape').click().catch(() => {})
+  await draw([500, 140], [900, 500])
+  const apart = (await s.save()).masks
+  assert.deepEqual(apart.map((m) => m.shapes.length), [1, 1])
+  await page.getByRole('button', { name: 'Make this mask and another one into a single mask' }).click()
+  await page.getByRole('menuitemradio', { name: 'Mask 1' }).click()
+  await page.waitForTimeout(300)
+  const [one, ...rest] = (await s.save()).masks
+  assert.equal(rest.length, 0)
+  const near = (list) => list.map((p) => `${Math.round(p.x / 10) * 10},${Math.round(p.y / 10) * 10}`).sort()
+  assert.deepEqual(one.shapes.map((shape) => near(shape.points)), [['300,1100', '300,200', '500,140', '500,200', '900,140', '900,200', '1100,1100', '1100,200'].sort()])
+  // It is picked, moved and undone as one.
+  await s.clickPhoto(700, 800)
+  await page.waitForTimeout(100)
+  await s.dragPhoto([700, 800], [720, 810])
+  const [moved] = (await s.save()).masks
+  assert.ok(moved.shapes.length === 1 && moved.shapes[0].points.every((p, i) => Math.abs(p.x - one.shapes[0].points[i].x - 20) < 2), 'only a part of it moved')
+  await page.screenshot({ path: join(s.work, 'merged.png') })
+  await s.menu('Undo')
+  s.ok('two shapes merged into one mask have one outline')
+
+  await button('Done').click()
+  await page.getByRole('button', { name: 'Next: align it' }).click()
+  await page.getByRole('button', { name: 'Next: add content' }).click()
+  const projector = await s.openPreview()
+  await projector.locator('canvas').waitFor()
+  await page.locator('.tile', { hasText: 'Maze chase' }).click()
+  /** How much of a part of the mask is lit, on the projector. The mask is 800 by 960 pixels of the photo. */
+  const lit = (x, y, w, h) =>
+    projector.locator('canvas').evaluate((c, part) => {
+      const { width, height } = c
+      const ctx = new OffscreenCanvas(width, height).getContext('2d')
+      ctx.drawImage(c, 0, 0)
+      const d = ctx.getImageData(0, 0, width, height).data
+      const isLit = (i) => d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 100
+      let [left, top, right, bottom] = [width, height, 0, 0]
+      for (let i = 0; i < width * height; i++) if (isLit(i)) (left = Math.min(left, i % width)), (right = Math.max(right, i % width)), (top = Math.min(top, Math.floor(i / width))), (bottom = Math.max(bottom, Math.floor(i / width)))
+      const [x0, y0, w0, h0] = part
+      let count = 0
+      let all = 0
+      for (let j = Math.round(top + y0 * (bottom - top)); j < top + (y0 + h0) * (bottom - top); j++)
+        for (let i = Math.round(left + x0 * (right - left)); i < left + (x0 + w0) * (right - left); i++) (all++, (count += isLit(j * width + i) ? 1 : 0))
+      return { share: count / all, aspect: (right - left) / (bottom - top) }
+    }, [x, y, w, h])
+  let tab = await lit(0.27, 0, 0.46, 0.055)
+  for (const end = Date.now() + 5000; Date.now() < end && !(tab.share > 0.1 && Math.abs(tab.aspect - 800 / 960) < 0.03); tab = await lit(0.27, 0, 0.46, 0.055)) await projector.waitForTimeout(100)
+  assert.ok(tab.share > 0.1 && Math.abs(tab.aspect - 800 / 960) < 0.03, `the maze does not go into the upper part: ${JSON.stringify(tab)}`)
+  assert.ok((await lit(0, 0, 0.2, 0.05)).share < 0.01, 'something is lit beside it')
+  assert.ok((await lit(0.1, 0.5, 0.8, 0.4)).share > 0.1, 'the lower part is dark')
+  await projector.screenshot({ path: join(s.work, 'maze.png') })
+  if (process.env.SHOTS) for (const name of ['merged', 'maze']) copyFileSync(join(s.work, `${name}.png`), join(process.env.SHOTS, `${name}.png`))
+  assert.deepEqual(s.problems, [])
+  s.ok('and Maze chase runs through all of it')
 })

@@ -62,6 +62,23 @@ describe('boards for games', () => {
       for (const x of [0.01, 0.99]) for (const y of [0.01, 0.99]) expect(has(rect.x + rect.w * x, rect.y + rect.h * y), name).toBe(true)
     }
   })
+  it('goes into a part that sticks out, with cells that are just small enough', () => {
+    // A shelf with something on top of it, as the user merged them.
+    const has = (x: number, y: number): boolean => y > 0.062 || (x > 0.24 && x < 0.82)
+    const laid = boardsIn(inside(0.7, has), 0.7, 8, false)
+    const [cells, ...more] = walked(laid)
+    expect(more).toHaveLength(0)
+    expect(cells.filter((c) => c.y < 0.062).length).toBeGreaterThan(5)
+    expect(cells.every((c) => has(c.x, c.y))).toBe(true)
+    expect(laid.boards[0].columns).toBeLessThan(16)
+    // Nothing gets smaller for an edge that is only ragged.
+    expect(boardsIn(inside(0.7, (x, y) => y > 0.02 + 0.015 * Math.sin(x * 60)), 0.7, 8, false).boards[0].columns).toBe(8)
+  })
+  it('keeps large cells in a round mask, where blocks never fill the edge', () => {
+    const round = (aspect: number): number => boardsIn(inside(aspect, (x, y) => (x - 0.5) ** 2 + (y - 0.5) ** 2 < 0.25), aspect, 8, false).boards[0].columns
+    expect(round(1)).toBe(10)
+    expect(round(1.7)).toBe(12)
+  })
   it('a game placed by hand keeps its size, and what is outside the mask is left out', () => {
     const area = inside(1, (x) => x < 0.5)
     const box = { x: 0.5, y: 0.5, w: 0.8, h: 0.8, turn: 0, aspect: 1 }

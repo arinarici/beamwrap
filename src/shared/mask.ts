@@ -1,4 +1,4 @@
-import { isUsableQuad, rectQuad } from './geometry'
+import { adjugate, apply, applyRaw, isUsableQuad, rectQuad, unitToQuad } from './geometry'
 import type { Pt, Quad } from './geometry'
 import type { Size } from './surface'
 
@@ -153,11 +153,47 @@ export function maskCorners(outlines: Pt[][]): Quad | null {
     const quad = [0, 1, 2, 3].map((k) => corners[(start + k) % 4]) as Quad
     if (isUsableQuad(quad, 0.02)) return quad
   }
-  const xs = hull.map((p) => p.x)
-  const ys = hull.map((p) => p.y)
+  return rectAround(hull)
+}
+
+function rectAround(points: Pt[]): Quad {
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
   const x = Math.min(...xs)
   const y = Math.min(...ys)
   return rectQuad(x, y, Math.max(...xs) - x, Math.max(...ys) - y)
+}
+
+/** How far a mask may stick out between its corners, as a share of its size, before that counts as a part of it. */
+const RAGGED = 0.03
+
+/**
+ * Where the content of these masks goes: to their corners, or further where a part sticks out, such as the lamp on a
+ * shelf. The points on the wall stay on the corners, which are easier to find there.
+ */
+export function maskFrame(outlines: Pt[][]): Quad | null {
+  const corners = maskCorners(outlines)
+  if (!corners) return null
+  const toPhoto = unitToQuad(corners)
+  const toFrame = adjugate(toPhoto)
+  const points = outlines.flat()
+  const [, , front] = applyRaw(toFrame, corners[0])
+  const at = points.map((p) => applyRaw(toFrame, p))
+  // Seen at a slant, a part may stick out so far that it would lie behind the viewer.
+  if (at.some(([, , w]) => w * front <= 0)) return rectAround(points)
+  const span = (axis: 0 | 1): [number, number] => {
+    const all = at.map((p) => p[axis] / p[2])
+    const [from, to] = [Math.min(...all), Math.max(...all)]
+    return [from < -RAGGED ? from : 0, to > 1 + RAGGED ? to : 1]
+  }
+  const [left, right] = span(0)
+  const [top, bottom] = span(1)
+  if (!left && !top && right === 1 && bottom === 1) return corners
+  const frame = rectQuad(left, top, right - left, bottom - top).map((p, i) => {
+    const isMoved = p.x !== (i % 3 ? 1 : 0) || p.y !== (i > 1 ? 1 : 0)
+    return isMoved ? apply(toPhoto, p) : corners[i]
+  }) as Quad
+  return isUsableQuad(frame, 0.02) ? frame : rectAround(points)
 }
 
 /** Paints a round brush along `path`. Returns new layers. */
